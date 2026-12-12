@@ -1,0 +1,1893 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Куда уходят деньги — анализ выписки из банка</title>
+<meta name="description" content="Загрузите выписку из СберБанк Онлайн (PDF, Excel, CSV) — приложение разложит траты по категориям, покажет графики, подписки и подскажет, где сэкономить. Всё считается локально в браузере.">
+
+<!-- Библиотеки: файл данных никуда не отправляется, подгружаются только сами библиотеки -->
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<script>window.Chart||document.write('<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"><\/script>')</script>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script>window.XLSX||document.write('<script src="https://unpkg.com/xlsx@0.18.5/dist/xlsx.full.min.js"><\/script>')</script>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<script>window.pdfjsLib||document.write('<script src="https://unpkg.com/pdfjs-dist@3.11.174/build/pdf.min.js"><\/script>')</script>
+<script>try{pdfjsLib.GlobalWorkerOptions.workerSrc='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js'}catch(e){}</script>
+
+<style>
+:root{
+  --bg:#eef1f8; --card:#ffffff; --ink:#0f172a; --muted:#64748b; --line:#e3e8f0;
+  --a1:#6366f1; --a2:#8b5cf6; --good:#16a34a; --bad:#dc2626; --radius:18px;
+  --shadow:0 12px 30px rgba(30,41,59,.08); --shadow-sm:0 4px 14px rgba(30,41,59,.06);
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{
+  margin:0; min-height:100vh; color:var(--ink);
+  font-family:'Segoe UI',system-ui,-apple-system,Roboto,'Helvetica Neue',Arial,sans-serif;
+  background:
+    radial-gradient(1100px 560px at 8% -8%, #e0e7ff 0%, rgba(224,231,255,0) 60%),
+    radial-gradient(900px 520px at 108% 6%, #fae8ff 0%, rgba(250,232,255,0) 55%),
+    var(--bg);
+}
+.wrap{max-width:1180px;margin:0 auto;padding:0 20px}
+.hidden{display:none !important}
+
+/* ---------- верхняя панель ---------- */
+.topbar{
+  position:sticky; top:0; z-index:40;
+  background:rgba(255,255,255,.82); backdrop-filter:blur(14px); -webkit-backdrop-filter:blur(14px);
+  border-bottom:1px solid rgba(226,232,240,.8);
+}
+.topbar .wrap{display:flex; align-items:center; justify-content:space-between; gap:14px; padding-top:12px; padding-bottom:12px}
+.logo{display:flex; align-items:center; gap:10px; font-weight:800; font-size:18px; letter-spacing:-.2px; white-space:nowrap}
+.logo .ic{width:38px;height:38px;border-radius:12px;display:grid;place-items:center;font-size:20px;background:linear-gradient(135deg,#6366f1,#8b5cf6);box-shadow:0 6px 16px rgba(99,102,241,.35)}
+.ver{font-size:10.5px;font-weight:700;color:#94a3b8;background:#f1f5f9;border:1px solid var(--line);border-radius:999px;padding:2px 7px;margin-left:4px}
+.privacy{
+  display:inline-flex; align-items:center; gap:8px; font-size:12.5px; font-weight:600; color:#3b3a6b;
+  background:rgba(99,102,241,.09); border:1px solid rgba(99,102,241,.22);
+  padding:7px 12px; border-radius:999px; white-space:nowrap;
+}
+.privacy b{color:#4f46e5}
+@media (max-width:640px){ .privacy{font-size:11px; padding:6px 8px} .privacy .txt-long{display:none} }
+
+/* ---------- hero / загрузка ---------- */
+.hero{text-align:center; padding:58px 0 40px}
+.hero h1{
+  font-size:clamp(28px,4.5vw,46px); line-height:1.12; margin:0 0 14px; letter-spacing:-1px; font-weight:900;
+  background:linear-gradient(90deg,#312e81,#6366f1 55%,#a855f7); -webkit-background-clip:text; background-clip:text; color:transparent;
+}
+.hero .sub{max-width:660px;margin:0 auto 34px;color:#475569;font-size:16.5px;line-height:1.6}
+.dropzone{
+  max-width:640px; margin:0 auto; padding:44px 24px; border-radius:24px;
+  border:2px dashed #b9c1f7; background:rgba(255,255,255,.82);
+  cursor:pointer; transition:all .2s ease; box-shadow:var(--shadow-sm);
+}
+.dropzone:hover{border-color:var(--a1); box-shadow:var(--shadow)}
+.dropzone.drag{border-color:var(--a2); background:#f5f3ff; transform:scale(1.012)}
+.dz-icon{font-size:46px; line-height:1; margin-bottom:12px}
+.dz-title{font-weight:800; font-size:19px; margin-bottom:6px}
+.dz-sub{color:var(--muted); font-size:14px; margin-bottom:16px}
+.dz-formats{display:inline-block; font-size:12px; color:#4f46e5; font-weight:700; background:#eef2ff; border:1px solid #e0e7ff; padding:6px 14px; border-radius:999px}
+.btn-sample{
+  margin-top:26px; display:inline-flex; align-items:center; gap:10px; border:none; cursor:pointer;
+  font-size:16.5px; font-weight:800; color:#fff; padding:16px 30px; border-radius:16px;
+  background:linear-gradient(135deg,#6366f1,#8b5cf6); box-shadow:0 12px 28px rgba(124,58,237,.35);
+  transition:transform .15s ease, box-shadow .15s ease;
+}
+.btn-sample:hover{transform:translateY(-2px); box-shadow:0 16px 34px rgba(124,58,237,.45)}
+.btn-sample:active{transform:translateY(0)}
+.sample-note{margin-top:12px;font-size:12.5px;color:var(--muted)}
+#status{margin-top:18px; font-weight:700; font-size:15px; min-height:22px; color:#4f46e5}
+#status.err{color:var(--bad)}
+
+/* ---------- каркас приложения ---------- */
+.toolbar{display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:12px; margin:22px 0 6px}
+.months{display:flex; gap:8px; flex-wrap:wrap}
+.months button{
+  border:1px solid var(--line); background:#fff; color:#334155; cursor:pointer;
+  padding:9px 16px; border-radius:999px; font-weight:700; font-size:14px; transition:all .15s ease;
+}
+.months button:hover{border-color:var(--a1); color:var(--a1)}
+.months button.active{background:linear-gradient(135deg,#6366f1,#8b5cf6); color:#fff; border-color:transparent; box-shadow:0 8px 18px rgba(99,102,241,.3)}
+.toolbar-right{display:flex; gap:10px; align-items:center; flex-wrap:wrap}
+#search{
+  border:1px solid var(--line); border-radius:12px; padding:11px 16px; font-size:14px; width:230px; background:#fff; outline:none; transition:border .15s;
+}
+#search:focus{border-color:var(--a1); box-shadow:0 0 0 3px rgba(99,102,241,.12)}
+.btn-ghost{
+  border:1px solid var(--line); background:#fff; color:#475569; cursor:pointer; padding:11px 16px; border-radius:12px; font-weight:700; font-size:13.5px; transition:all .15s;
+}
+.btn-ghost:hover{border-color:var(--bad); color:var(--bad)}
+.file-chip{font-size:12.5px; color:var(--muted); width:100%}
+
+/* ---------- карточки и сетки ---------- */
+.grid2{display:grid; grid-template-columns:1fr 1fr; gap:18px; margin-top:18px}
+@media (max-width:900px){ .grid2{grid-template-columns:1fr} }
+.card{
+  background:var(--card); border:1px solid var(--line); border-radius:var(--radius);
+  padding:22px; box-shadow:var(--shadow-sm); opacity:0; transform:translateY(14px);
+  transition:opacity .6s ease, transform .6s ease;
+}
+.card.reveal{opacity:1; transform:none}
+.card h2{display:flex; align-items:center; gap:9px; margin:0 0 4px; font-size:16.5px; font-weight:800}
+.card .cap{font-size:12.5px; color:var(--muted); margin-bottom:14px}
+.chart{position:relative; height:320px}
+.chart.chart-sm{height:320px}
+
+/* KPI */
+.kpis{display:grid; grid-template-columns:repeat(auto-fit,minmax(190px,1fr)); gap:14px; margin-top:16px}
+.kpi{background:var(--card); border:1px solid var(--line); border-radius:16px; padding:16px 18px; box-shadow:var(--shadow-sm)}
+.kpi .k-label{font-size:12.5px; color:var(--muted); font-weight:700; text-transform:uppercase; letter-spacing:.4px; margin-bottom:6px}
+.kpi .k-value{font-size:23px; font-weight:900; letter-spacing:-.5px}
+.kpi .k-note{font-size:12px; color:var(--muted); margin-top:4px}
+.kpi.good .k-value{color:var(--good)}
+.kpi.bad .k-value{color:var(--bad)}
+.kpi.violet .k-value{color:#6d28d9}
+
+/* категории-чипы */
+.cat{display:inline-flex; align-items:center; gap:7px; padding:5px 11px; border-radius:999px; font-size:12.5px; font-weight:700; border:1px solid transparent; white-space:nowrap}
+.cat .dot{width:9px; height:9px; border-radius:50%; flex:none}
+
+/* подписки */
+.sub-row{
+  display:flex; align-items:center; gap:14px; padding:14px 4px; border-bottom:1px solid #f1f5f9; flex-wrap:wrap;
+}
+.sub-row:last-child{border-bottom:none}
+.sub-ic{width:42px;height:42px;border-radius:12px;display:grid;place-items:center;font-size:20px;background:#f1f5f9;flex:none}
+.sub-name{font-weight:800; font-size:15px}
+.sub-tag{display:inline-block; font-size:11px; color:#475569; background:#f1f5f9; padding:2px 9px; border-radius:999px; margin-left:8px; font-weight:700}
+.sub-meta{font-size:12.5px; color:var(--muted)}
+.sub-right{margin-left:auto; text-align:right}
+.sub-month{font-size:15px; font-weight:800; color:var(--bad)}
+.sub-year{font-size:12.5px; color:var(--muted)}
+.subs-total{
+  margin-top:18px; padding:18px 20px; border-radius:14px; display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:10px;
+  background:linear-gradient(135deg,#eef2ff,#fae8ff); border:1px solid #e3e3ff;
+}
+.subs-total .t-l{font-weight:800; font-size:15px}
+.subs-total .t-v{font-weight:900; font-size:24px; color:#6d28d9}
+
+/* таблица операций */
+.table-wrap{overflow:auto; max-height:560px; border-radius:12px}
+table{width:100%; border-collapse:collapse; min-width:640px; font-size:13.5px}
+thead th{
+  position:sticky; top:0; background:#f8fafc; text-align:left; padding:11px 12px; font-size:11.5px; text-transform:uppercase; letter-spacing:.4px; color:var(--muted); border-bottom:1px solid var(--line);
+}
+tbody td{padding:10px 12px; border-bottom:1px solid #f1f5f9; vertical-align:middle}
+tbody tr:hover{background:#fbfbff}
+.t-date{white-space:nowrap; color:#475569; font-weight:600}
+.t-desc{max-width:340px}
+.t-desc .d{font-weight:700; line-height:1.35}
+.t-desc .hint{font-size:11px; color:var(--muted); margin-top:2px}
+.t-amount{white-space:nowrap; font-weight:800; text-align:right}
+.t-amount.neg{color:var(--bad)}
+.t-amount.pos{color:var(--good)}
+select.cat-sel{
+  font-size:12.5px; font-weight:700; border:1px solid var(--line); border-radius:999px; padding:6px 24px 6px 10px;
+  appearance:none; -webkit-appearance:none; background-image:url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="10" height="6" viewBox="0 0 10 6"><path fill="%2364748b" d="M5 6L0 0h10z"/></svg>');
+  background-repeat:no-repeat; background-position:right 10px center; cursor:pointer; outline:none;
+}
+select.cat-sel:focus{border-color:var(--a1)}
+.income-badge{font-size:12px; font-weight:800; color:var(--good); background:#f0fdf4; border:1px solid #dcfce7; padding:5px 11px; border-radius:999px; white-space:nowrap}
+.empty-msg{text-align:center; color:var(--muted); padding:34px 10px; font-size:14px}
+
+/* выводы */
+.insights{display:grid; grid-template-columns:repeat(auto-fit,minmax(280px,1fr)); gap:16px}
+.insight{background:#fbfbff; border:1px solid var(--line); border-radius:16px; padding:20px; position:relative}
+.insight .n{
+  position:absolute; top:14px; right:16px; font-size:13px; font-weight:900; color:#cbd5e1;
+}
+.insight .i-ic{font-size:30px; margin-bottom:10px}
+.insight .i-title{font-weight:800; font-size:16px; margin-bottom:8px; line-height:1.3}
+.insight .i-text{font-size:13.5px; color:#475569; line-height:1.55}
+.insight .i-save{display:inline-flex; align-items:center; gap:6px; margin-top:12px; font-size:13px; font-weight:800; color:var(--good); background:#f0fdf4; border:1px solid #dcfce7; padding:7px 12px; border-radius:999px}
+.insights-note{font-size:12.5px; color:var(--muted); margin-top:14px; line-height:1.5}
+
+footer{margin:40px auto 30px; text-align:center; color:#94a3b8; font-size:12.5px; line-height:1.7; padding:0 20px}
+footer b{color:#64748b}
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <div class="wrap">
+    <div class="logo"><span class="ic">💸</span> <span>Куда уходят деньги<span class="ver">v2.4</span></span></div>
+    <div class="privacy">🔒 <span>Всё считается локально в вашем браузере: <b>данные никуда не отправляются</b></span><span class="txt-long"> и не сохраняются на серверах</span></div>
+  </div>
+</header>
+
+<main class="wrap">
+
+  <!-- === Экран загрузки === -->
+  <section id="hero" class="hero">
+    <h1>Разберитесь, куда уходят деньги</h1>
+    <p class="sub">
+      Загрузите выписку из приложения <b>СберБанк Онлайн</b> (PDF, Excel или CSV) — приложение само найдёт даты,
+      суммы и описания, разложит траты по категориям, покажет графики, подписки и подскажет, где сэкономить.
+      Все вычисления происходят прямо в браузере: файл никуда не загружается.
+    </p>
+    <div id="dropzone" class="dropzone" role="button" tabindex="0" aria-label="Загрузить выписку">
+      <input type="file" id="fileInput" accept=".pdf,.xlsx,.xls,.csv" class="hidden">
+      <div class="dz-icon">📄</div>
+      <div class="dz-title">Перетащите выписку сюда</div>
+      <div class="dz-sub">или нажмите, чтобы выбрать файл на компьютере</div>
+      <div class="dz-formats">PDF · Excel (xlsx, xls) · CSV — обычно выписка за 1 месяц до 3&nbsp;МБ</div>
+    </div>
+    <div>
+      <button id="sampleBtn" class="btn-sample">🔥 Посмотреть на примере</button>
+      <div class="sample-note">Демо-выписка на 3 месяца генерируется прямо в браузере — ваши данные не используются</div>
+    </div>
+    <div id="status"></div>
+    <details id="diag" class="hidden" style="max-width:640px;margin:16px auto 0;text-align:left">
+      <summary style="cursor:pointer;font-weight:700;color:#4f46e5;font-size:13px">🔧 Технические детали разбора файла</summary>
+      <div style="margin-top:10px;text-align:right">
+        <button id="dlText" class="btn-ghost" type="button">⬇ Скачать извлечённый текст (.txt)</button>
+      </div>
+      <pre id="diagBody" style="background:#f8fafc;border:1px solid var(--line);border-radius:12px;padding:14px;font-size:12px;line-height:1.5;white-space:pre-wrap;word-break:break-word;text-align:left;overflow:auto"></pre>
+    </details>
+  </section>
+
+  <!-- === Экрана анализа === -->
+  <section id="app" class="hidden">
+    <div class="toolbar">
+      <div class="months" id="monthTabs"></div>
+      <div class="toolbar-right">
+        <input id="search" type="search" placeholder="Поиск по операциям…">
+        <button id="resetBtn" class="btn-ghost">Загрузить другой файл</button>
+      </div>
+    </div>
+    <div class="file-chip" id="fileChip"></div>
+
+    <div class="kpis" id="kpis"></div>
+
+    <div class="grid2">
+      <div class="card">
+        <h2>🍩 Расходы по категориям</h2>
+        <div class="cap" id="capCat">За выбранный месяц</div>
+        <div class="chart"><canvas id="catChart"></canvas></div>
+      </div>
+      <div class="card">
+        <h2>📈 Траты по дням</h2>
+        <div class="cap" id="capDaily">Сумма расходов за каждый день выбранного месяца</div>
+        <div class="chart"><canvas id="dailyChart"></canvas></div>
+      </div>
+    </div>
+
+    <div class="grid2">
+      <div class="card">
+        <h2>⚖️ Сравнение месяцев</h2>
+        <div class="cap">Расходы и доходы по месяцам за весь загруженный период</div>
+        <div class="chart"><canvas id="monthsChart"></canvas></div>
+      </div>
+      <div class="card">
+        <h2>🏆 Топ-10 мест, куда ушло больше всего</h2>
+        <div class="cap">Суммарные расходы по продавцам за весь период</div>
+        <div class="chart"><canvas id="topChart"></canvas></div>
+      </div>
+    </div>
+
+    <div class="card" style="margin-top:18px">
+      <h2>🔁 Подписки и регулярные списания</h2>
+      <div class="cap">Платежи, которые повторяются из месяца в месяц. Сумма за год — это средний платёж × 12.</div>
+      <div id="subsList"></div>
+      <div class="subs-total" id="subsTotal"></div>
+    </div>
+
+    <div class="card" style="margin-top:18px">
+      <h2>🧾 Операции</h2>
+      <div class="cap">Меняйте категорию операции — правило запомнится в браузере и применится к похожим списаниям автоматически.</div>
+      <div class="table-wrap"><table>
+        <thead><tr><th>Дата</th><th>Описание</th><th>Категория</th><th style="text-align:right">Сумма</th></tr></thead>
+        <tbody id="tbody"></tbody>
+      </table></div>
+      <div id="tableEmpty" class="empty-msg hidden">Ничего не найдено 😶</div>
+    </div>
+
+    <div class="card" style="margin-top:18px">
+      <h2>🧠 Три вывода</h2>
+      <div class="cap">Простые словами: где можно сэкономить и примерно сколько это даст за год</div>
+      <div class="insights" id="insights"></div>
+      <div class="insights-note" id="insightsNote"></div>
+    </div>
+  </section>
+
+  <footer>
+    <b>«Куда уходят деньги»</b> · работает полностью в браузере, без сервера и без отправки данных.
+    Подписные библиотеки диаграмм и чтения файлов загружаются из публичных CDN, но ваша выписка не покидает это устройство.
+    <br>Категории и правила хранятся в локальном хранилище браузера и никуда не передаются.
+  </footer>
+</main>
+
+<script>
+'use strict';
+/* ============================================================
+   Константы, категории, правила
+============================================================ */
+var CATS = {
+  food:     { label:'Продукты',            color:'#f59e0b' },
+  cafe:     { label:'Кафе и доставка',     color:'#f97316' },
+  transport:{ label:'Транспорт',           color:'#3b82f6' },
+  subs:     { label:'Подписки',            color:'#a855f7' },
+  market:   { label:'Маркетплейсы',        color:'#ec4899' },
+  housing:  { label:'Жильё',               color:'#14b8a6' },
+  health:   { label:'Здоровье',            color:'#22c55e' },
+  fun:      { label:'Развлечения',         color:'#ef4444' },
+  transfer: { label:'Переводы',            color:'#64748b' },
+  other:    { label:'Прочее',              color:'#94a3b8' }
+};
+var CAT_ORDER = ['food','cafe','transport','subs','market','housing','health','fun','transfer','other'];
+var RULES_KEY = 'kudy_money_rules_v1';
+
+/* Правила-ключевые слова для автоопределения категорий */
+var KEYWORDS = [
+  {cat:'food', words:['пятёрочка','пятерочка','pyaterochka','pyat','перекрёсток','перекресток','perekrestok','магнит','magnit','лента','ашан','вкусвилл','азбука вкуса','впрок','дикси','окей маркет','глобус','спар','виктория','верный','светофор','полушка','красно-белое','монетка','гастроном','супермаркет','supermarket','гипермаркет','универсам','продукт','продуктов','у дома','бакалея','рынок','овощи','фрукты','молочн','мясн','хлеб']},
+  {cat:'cafe', words:['кафе','cafe','ресторан','restaurant','кофе','coffee','бургер','burger','шаурм','shaurma','пицц','pizza','суши','ролл','доставка','яндекс еда','яндекс.еда','yandex eda','еда','вкусно и точка','вкусно','макдоналдс','mcdonald','kfc','ростикс','бургер кинг','додо','старбакс','starbucks','кофе хауз','шоколадниц','чайхона','вок','столовая','обед','ланч','кулинари','стейк','гриль','пельмен','блинн','пончик','панини','смузи','фудкор']},
+  {cat:'transport', words:['такси','taxi','яндекс го','яндекс.го','uber','каршеринг','делимобиль','delimobil','метро','метрополитен','тройке','тройка','автобус','bus','трамвай','электричк','аэроэкспресс','авиабилет','ржд','билет','заправ','азс','azs','газпромнефть','gazprom','gazpromneft','лукойл','lukoil','росснефть','rosneft','rna','fuel','транспорт','парковк','parking','штраф','автомойк','шин','техобслуж','топливо']},
+  {cat:'subs', words:['подписк','subscription','яндекс плюс','плюс','plus','кинопоиск','окко','ivi','more.tv','wink','netflix','spotify','apple music','яндекс музыка','youtube premium','телеграм премиум','telegram premium','icloud','google one','vpn','game pass','ps plus','playstation','steam','облако','хранение','антивирус','связь','мтс','билайн','мегафон','теле2','интернет','internet','мгтс','дом.ру','ростелеком','тариф','премиум']},
+  {cat:'market', words:['ozon','озон','wildberries','алиэкспресс','aliexpress','яндекс маркет','яндекс.маркет','lamoda','citilink','ситилинк','м.видео','мвидео','эльдорадо','днс','технопарк','маркетплейс','google play','app store','play market','sbermegamarket','сбер мегамаркет','маркет']},
+  {cat:'housing', words:['жкх','zkh','гис жкх','квартплат','рэу','тсж','управляющ','комунал','электроэнерг','мосэнергосбыт','водокан','отоплен','капремонт','домофон','аренд','аrenda','квартир','rent','жильё','жилье','ипотек','ремонт','мебель','стройматериал','сантехник','электрик','лдсп']},
+  {cat:'health', words:['аптек','apteka','лекарств','здоровь','здоровье и красота','поликлиник','больниц','клиник','стоматолог','медиц','меdic','анализ','инвитро','гемотест','лаборатор','оптика','очки','витамин','фитнес','fitness','спортзал','спортклуб','тренаж','бассейн','массаж','сберздоровье','красота','higasi','хигаси']},
+  {cat:'fun', words:['кино','кинотеатр','cinema','театр','концерт','квест','боулинг','караоке','бар','бильярд','аттракцион','музей','выставк','аквапарк','цирк','книг','читай-город','хобби','игра','бранч','вечер']},
+  {cat:'transfer', words:['перевод','perevod','перевел','перевёл','перечислен','по номеру телефона','система быстрых платежей','сбп','sbp','между своими','me2me','c2a','c2c','на карту','перевод с карты','перевод в wildberries bank','sbol','банкомат','atm','снятие','наличные','выдача наличных','cash','касса']}
+];
+
+/* Словари категорий из выписки СберБанка (колонка «Категория» в Excel/CSV) */
+var CATALIAS = {
+  'супермаркеты':'food','супермаркет':'food','продукты':'food','продуктовые магазины':'food','продуктовый магазин':'food',
+  'рестораны':'cafe','кафе и рестораны':'cafe','кафе и ресторан':'cafe','фастфуд':'cafe','доставка еды':'cafe','доставка':'cafe',
+  'транспорт':'transport','общественный транспорт':'transport','такси':'transport','каршеринг':'transport','авиабилеты':'transport','заправки':'transport','парковки':'transport',
+  'подписки':'subs','телеком':'subs','интернет и тв':'subs','мобильная связь':'subs',
+  'маркетплейсы':'market','интернет-магазины':'market','электроника':'market',
+  'жилье':'housing','жкх':'housing','коммунальные услуги':'housing','аренда':'housing','ремонт':'housing',
+  'аптеки':'health','аптека':'health','медицина':'health','здоровье':'health','здоровье и красота':'health','фитнес':'health','мед.услуги':'health',
+  'развлечения':'fun','кино':'fun','театры и музеи':'fun',
+  'переводы':'transfer','денежные переводы':'transfer','перевод':'transfer','перевод с карты':'transfer','оплата по qr':'transfer','снятие наличных':'transfer',
+  'прочее':'other','прочие':'other','прочие операции':'other','разное':'other','другое':'other'
+};
+var SUB_KEYWORDS = ['плюс','кинопоиск','окко','ivi','wink','netflix','spotify','музык','icloud','vpn','подписк','связь','мтс','билайн','мегафон','интернет','мгтс','дом.ру','премиум','telegram','google one','фитнес','страхов'];
+var MONTHS_RU = ['январь','февраль','март','апрель','май','июнь','июль','август','сентябрь','октябрь','ноябрь','декабрь'];
+var MONTHS_RU_GEN = ['января','февраля','марта','апреля','мая','июня','июля','августа','сентября','октября','ноября','декабря'];
+
+/* ============================================================
+   Состояние приложения
+============================================================ */
+var state = {
+  txns: [],
+  selectedMonth: null,
+  search: '',
+  fileName: '',
+  charts: {}
+};
+var FILE_META = null; // техническая информация о последнем файле
+
+/* ============================================================
+   Утилиты
+============================================================ */
+function $(id){ return document.getElementById(id); }
+function fmt(n){ return Math.round(n).toLocaleString('ru-RU') + ' ₽'; }
+function fmtInt(n){ return Math.max(0, Math.round(n)).toLocaleString('ru-RU'); }
+function fmtSign(n){
+  var v = Math.round(Math.abs(n)).toLocaleString('ru-RU');
+  return (n < 0 ? '− ' : '+ ') + v + ' ₽';
+}
+function pad(n){ return String(n).padStart ? String(n).padStart(2,'0') : ('0'+n).slice(-2); }
+function iso(y, m, d){ return y + '-' + pad(m+1) + '-' + pad(d); } // m 0-based
+function esc(s){
+  return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');
+}
+function daysInMonth(key){
+  var a = key.split('-');
+  var y = +a[0], m = +a[1];
+  var now = new Date();
+  if (y === now.getFullYear() && m === now.getMonth()+1) return Math.max(now.getDate(),1);
+  return new Date(y, m, 0).getDate();
+}
+function monthNameRu(key){
+  var m = +key.split('-')[1];
+  return MONTHS_RU[m-1] + ' ' + key.split('-')[0];
+}
+
+/* Парсинг суммы: «-1 234,56», «1 234.56», «1234,56», «−1 250,50»… */
+function parseAmountToken(tok){
+  var s = String(tok).replace(/[\s\u00A0\u202F\u2009]/g,'');
+  var neg = false;
+  if (s.charAt(0) === '-' || s.charAt(0) === '−' || s.charAt(0) === '–') { neg = true; s = s.slice(1); }
+  if (s.charAt(0) === '+') s = s.slice(1);
+  s = s.replace(/\s+/g,'');
+  if (s.indexOf('.') >= 0 && s.indexOf(',') >= 0){
+    if (s.lastIndexOf(',') > s.lastIndexOf('.')) s = s.replace(/\./g,'').replace(',','.');
+    else s = s.replace(/,/g,'');
+  } else {
+    s = s.replace(',','.');
+  }
+  var v = parseFloat(s);
+  if (isNaN(v)) return null;
+  return neg ? -v : v;
+}
+
+/* Извлечение дат вида 01.10.2024 / 01.10.24 / 2024-10-01 */
+function extractDates(str){
+  var res = [], re = /\b\d{1,2}[.\/-]\d{1,2}[.\/-]\d{2,4}\b/g, m;
+  while ((m = re.exec(str))) res.push({ raw: m[0], idx: m.index });
+  return res;
+}
+
+/* Извлечение денежных сумм из строки (с информацией о позиции) */
+function extractAmounts(line){
+  var s = line.replace(/[\u00A0\u202F\u2009]/g,' ');
+  var dateSpans = [];
+  var re = /\b\d{1,2}[.\/-]\d{1,2}[.\/-]\d{2,4}\b/g, m;
+  while ((m = re.exec(s))) dateSpans.push([m.index, m.index + m[0].length]);
+  var out = [];
+  // знак «-» может стоять отдельным текстовым фрагментом PDF: «- 1 250,50» тоже сумма
+  var numRe = /(?:[-−–+]\s*)?(?:\d{1,3}(?: \d{3})*|\d+)(?:[.,]\d{1,2})?/g;
+  while ((m = numRe.exec(s))){
+    var start = m.index, end = m.index + m[0].length;
+    var inside = false;
+    for (var i=0;i<dateSpans.length;i++){ if (start < dateSpans[i][1] && end > dateSpans[i][0]) { inside = true; break; } }
+    if (inside) continue;
+    var v = parseAmountToken(m[0]);
+    if (v === null || v === 0) continue;
+    out.push({ val: v, idx: start });
+  }
+  return out;
+}
+
+/* Ключ продавца: очищенная от цифр и знаков заглавная строка */
+function merchantKey(desc){
+  return String(desc).toUpperCase()
+    .replace(/[0-9.,/\\\u2013\u2212-]/g,' ')
+    .replace(/[^А-ЯЁA-Z\s]/g,' ')
+    .replace(/\s+/g,' ').trim().slice(0,48);
+}
+
+/* ============================================================
+   Категоризация + правила
+============================================================ */
+function loadRules(){
+  try { return JSON.parse(localStorage.getItem(RULES_KEY) || '{}'); }
+  catch(e){ return {}; }
+}
+function saveRules(rules){ try { localStorage.setItem(RULES_KEY, JSON.stringify(rules)); } catch(e){} }
+
+function categorize(desc, hint){
+  var mk = merchantKey(desc);
+  var rules = loadRules();
+  for (var rk in rules){
+    if (rules.hasOwnProperty(rk) && mk.indexOf(rk) >= 0) return { cat: rules[rk], source: 'user' };
+  }
+  // сначала точный продавец (PYATEROCHKA, OZON…) — он конкретнее, чем категория из выписки
+  var low = ' ' + desc.toLowerCase() + ' ';
+  for (var i=0;i<KEYWORDS.length;i++){
+    var rule = KEYWORDS[i];
+    for (var j=0;j<rule.words.length;j++){
+      if (low.indexOf(rule.words[j]) >= 0) return { cat: rule.cat, source: 'auto' };
+    }
+  }
+  if (hint){
+    var h = String(hint).toLowerCase().trim();
+    for (var al in CATALIAS){
+      if (CATALIAS.hasOwnProperty(al) && h.indexOf(al) >= 0) return { cat: CATALIAS[al], source: 'hint' };
+    }
+  }
+  return { cat: 'other', source: 'auto' };
+}
+
+/* Подсказка-категория, если она есть прямо в описании (колонка «Категория» из PDF) */
+function autoHint(desc){
+  var low = ' ' + desc.toLowerCase() + ' ';
+  for (var al in CATALIAS){
+    if (CATALIAS.hasOwnProperty(al) && low.indexOf(al) >= 0) return al;
+  }
+  return '';
+}
+
+function cleanDesc(d){
+  return String(d).replace(/\s+/g,' ').trim().replace(/\s*Остаток\s*[0-9\s.,-]*$/i,'');
+}
+
+/* ============================================================
+   Парсинг PDF (по строкам/таблице) и Excel/CSV
+============================================================ */
+async function parsePDF(file){
+  var buf = await file.arrayBuffer();
+  var pdf = await pdfjsLib.getDocument({ data: buf }).promise;
+  var lines = [];
+  for (var p = 1; p <= pdf.numPages; p++){
+    var page = await pdf.getPage(p);
+    var tc = await page.getTextContent();
+    var map = {};
+    var order = [];
+    for (var i=0;i<tc.items.length;i++){
+      var item = tc.items[i];
+      if (!item.str || !item.str.trim()) continue;
+      var t = item.transform;
+      var y = Math.round(t[5] / 4) * 4; // сгруппировать близкие строки
+      if (!map[y]) { map[y] = []; order.push(y); }
+      map[y].push(item);
+    }
+    order.sort(function(a,b){ return b - a; });
+    for (var j=0;j<order.length;j++){
+      var arr = map[order[j]];
+      arr.sort(function(a,b){ return a.transform[4] - b.transform[4]; });
+      var text = '';
+      for (var k=0;k<arr.length;k++) text += arr[k].str;
+      text = text.replace(/\s+/g,' ').trim();
+      if (text) lines.push(text);
+    }
+  }
+  FILE_META = {
+    kind: 'pdf',
+    pages: pdf.numPages,
+    lines: lines.length,
+    sample: lines.slice(0, 40),
+    raw: lines
+  };
+  return lines;
+}
+
+function decodeBankText(buf){
+  var u8 = new Uint8Array(buf);
+  if (u8.length >= 3 && u8[0] === 0xEF && u8[1] === 0xBB && u8[2] === 0xBF) u8 = u8.slice(3); // BOM UTF-8
+  if (u8.length >= 2 && u8[0] === 0xFF && u8[1] === 0xFE) return new TextDecoder('utf-16le').decode(u8.slice(2));
+  if (u8.length >= 2 && u8[0] === 0xFE && u8[1] === 0xFF) return new TextDecoder('utf-16be').decode(u8.slice(2));
+  var utf8 = new TextDecoder('utf-8', { fatal: false }).decode(u8);
+  // Если при чтении как UTF-8 появились «замены» (\uFFFD) — файл скорее всего в Windows-1251 (русский Excel)
+  if (utf8.indexOf('\uFFFD') >= 0 || utf8.indexOf('\u0000') >= 0){
+    try { return new TextDecoder('windows-1251').decode(u8); } catch(e){ return utf8; }
+  }
+  return utf8;
+}
+
+async function parseExcel(file){
+  var buf = await file.arrayBuffer();
+  var wb;
+  var isCsv = /\.csv$/i.test(file.name);
+  if (isCsv){
+    var text = decodeBankText(buf);
+    // Определяем разделитель: точка с запятой (русский Excel) или табуляция
+    var semis = (text.split(';').length - 1);
+    var commas = (text.split(',').length - 1);
+    var tabs = (text.split('\t').length - 1);
+    var opts = { type: 'string' };
+    if (semis >= commas && semis >= tabs && semis > 0) opts.FS = ';';
+    else if (tabs > commas && tabs > semis && tabs > 0) opts.FS = '\t';
+    wb = XLSX.read(text, opts);
+  } else {
+    wb = XLSX.read(buf, { type: 'array', cellDates: true });
+  }
+  var allRows = [];
+  for (var s=0;s<wb.SheetNames.length;s++){
+    var ws = wb.Sheets[wb.SheetNames[s]];
+    var rows = XLSX.utils.sheet_to_json(ws, { header: 1, raw: true, defval: '' });
+    if (rows && rows.length) allRows = allRows.concat(rows);
+  }
+  FILE_META = {
+    kind: isCsv ? 'csv' : 'excel',
+    sheets: wb.SheetNames.length,
+    rows: allRows.length,
+    sample: allRows.slice(0, 40).map(function(r){
+      return r.map(function(c){ return String(c == null ? '' : c); }).join(' | ');
+    }),
+    raw: allRows.map(function(r){
+      return r.map(function(c){ return String(c == null ? '' : c); }).join(' | ');
+    })
+  };
+  return allRows;
+}
+
+function parseDateFlex(val){
+  if (val instanceof Date && !isNaN(val)) return iso(val.getFullYear(), val.getMonth(), val.getDate());
+  var s = String(val).trim();
+  var m = s.match(/^(\d{1,2})[.\/-](\d{1,2})[.\/-](\d{2,4})/);
+  if (m){
+    var y = +m[3]; if (y < 100) y += 2000;
+    return iso(y, +m[2]-1, +m[1]);
+  }
+  m = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+  if (m) return iso(+m[1], +m[2]-1, +m[3]);
+  return null;
+}
+
+/* Специальный парсер выписки СберБанк Онлайн (PDF).
+   Формат строк:
+     главная:  30.11.2026 11:37 Перевод с карты 5 062,50 14 618,28
+     детали:   01.12.2026 612311 YandexBank_C2A g. Moskva RUS. Операция по карте
+   На главной строке: дата операции, время, категория, сумма операции, остаток средств.
+   На строке деталей: дата обработки, код авторизации, продавец/описание, ****NNNN.
+   Суммы расходов идут БЕЗ минуса, доходы — со знаком «+». */
+function cleanSberDesc(s){
+  return String(s)
+    .replace(/\s*\*{2,}\d{1,}/g, '')                    // ****7204
+    .replace(/Операция по карте/gi, '')                  // служебная надпись
+    .replace(/В сумму операции включена комиссия[^.]*руб\.?/gi, '')
+    .replace(/\s*\.\./g, '')
+    .replace(/\s{2,}/g, ' ').trim();
+}
+function isSberbankLayout(lines){
+  return lines.some(function(l){
+    return /^\d{2}\.\d{2}\.\d{4}\s+\d{2}:\d{2}/.test(l.trim());
+  });
+}
+function parseSberbankPdf(lines){
+  var txns = [];
+  var pending = null;
+  var mainSeen = 0;
+  function close(){
+    if (!pending) return;
+    var desc = pending.descParts.join(' ').replace(/\s+/g,' ').trim();
+    if (!desc) desc = pending.cat;
+    if (desc) txns.push({ date: pending.date, desc: desc, amount: pending.amount, hint: pending.cat });
+    pending = null;
+  }
+  for (var i=0;i<lines.length;i++){
+    var line = String(lines[i]).replace(/[\u00A0\u202F\u2009]/g,' ').trim();
+    if (!line) continue;
+    var low = line.toLowerCase();
+    var mDate = line.match(/^(\d{2}\.\d{2}\.\d{4})\s+(.*)$/);
+    if (mDate){
+      var opDateIso = parseDateFlex(mDate[1]) || mDate[1];
+      var rest = mDate[2];
+      var mTime = rest.match(/^(\d{2}:\d{2})\s+(.*)$/);
+      var handled = false;
+      if (mTime){
+        // главная строка операции: дата время категория сумма остаток
+        handled = true;
+        close();
+        var amts = extractAmounts(mTime[2]);
+        var amount = null;
+        if (amts.length >= 2) amount = amts[amts.length-2].val;
+        else if (amts.length === 1) amount = amts[0].val;
+        if (amount === null || isNaN(amount) || amount === 0){ pending = null; continue; }
+        var idx = (amts.length >= 2) ? amts[amts.length-2].idx : amts[0].idx;
+        var cat = mTime[2].slice(0, idx).replace(/\s{2,}/g,' ').trim();
+        // пропускаем служебные строки (входящий остаток, итоги)
+        if (/остаток|итого|всего|входящий|начальный/i.test(cat)){ pending = null; continue; }
+        var tok = mTime[2].slice(idx, (amts.length>=2 ? amts[amts.length-1].idx : undefined)).trim();
+        var isPlus = /^\+/.test(tok);
+        mainSeen++;
+        pending = {
+          date: opDateIso,
+          cat: cat,
+          amount: isPlus ? Math.abs(amount) : -Math.abs(amount),
+          descParts: []
+        };
+        continue;
+      }
+      if (/^\d[\d\s]*/.test(rest) && !/^\d{1,3}(?: \d{3})*(?:[.,]\d)/.test(rest)){
+        // строка деталей: дата обработки, код авторизации, продавец
+        handled = true;
+        var descPart = cleanSberDesc(rest.replace(/^\d+/, '').replace(/^\s+/, ''));
+        if (pending && descPart) pending.descParts.push(descPart);
+        continue;
+      }
+      if (extractAmounts(rest).length >= 1){
+        // главная строка без времени (запасной вариант)
+        handled = true;
+        close();
+        var amts2 = extractAmounts(rest);
+        var amount2 = (amts2.length >= 2) ? amts2[amts2.length-2].val : amts2[0].val;
+        if (amount2 === null || isNaN(amount2) || amount2 === 0){ pending = null; continue; }
+        var idx2 = (amts2.length >= 2) ? amts2[amts2.length-2].idx : amts2[0].idx;
+        var cat2 = rest.slice(0, idx2).replace(/\s{2,}/g,' ').trim();
+        if (/остаток|итого|всего|входящий|начальный/i.test(cat2)){ pending = null; continue; }
+        var tok2 = rest.slice(idx2, (amts2.length>=2 ? amts2[amts2.length-1].idx : undefined)).trim();
+        var isPlus2 = /^\+/.test(tok2);
+        mainSeen++;
+        pending = {
+          date: opDateIso,
+          cat: cat2,
+          amount: isPlus2 ? Math.abs(amount2) : -Math.abs(amount2),
+          descParts: []
+        };
+        continue;
+      }
+      // строка с датой, но не распознана — пропускаем
+      continue;
+    }
+    // строки без даты
+    if (/^\*{2,}/.test(line) || /\*{2,}\d+$/.test(line)) continue; // номер карты
+    if (/в сумму операции включена комиссия/i.test(low)) continue;
+    if (/^\d{2}\.\d{2}\.\d{4}$/.test(line)) continue;
+    if (pending){
+      if (/итого|всего по счёту|баланс|остаток/i.test(low)) { pending = null; continue; }
+      var extra = cleanSberDesc(line);
+      if (extra) pending.descParts.push(extra);
+    }
+  }
+  close();
+  if (FILE_META){
+    FILE_META.mainLines = mainSeen;
+    FILE_META.lowRecognition = mainSeen > 0 && txns.length < Math.max(3, Math.round(mainSeen * 0.5));
+  }
+  return txns;
+}
+
+/* Универсальный разбор «сырых» строк PDF в транзакции {date, desc, amount, hint} */
+function parseLinesToTxns(lines){
+  var txns = [];
+  var pending = null; // {date, parts}
+  for (var i=0;i<lines.length;i++){
+    var line = lines[i].replace(/[\u00A0]/g,' ');
+    var lower = line.toLowerCase();
+    if (!line.trim()) continue;
+    var dates = extractDates(line);
+    var amounts = extractAmounts(line);
+
+    // Пропускаем служебные и итоговые строки без даты операции
+    if (/выписка|период|баланс|остаток|итого|всего|промежуточн|документ|vypiska|по счёту|по счету|клиент|адрес|бланк|счет\s|счёт\s/i.test(lower) && !dates.length) continue;
+
+    if (dates.length){
+      // строка только с «Остаток/Баланс/Итого» (суммы только после слова-маркера) — это не операция
+      var mRest = /остаток|баланс|итого|всего|промежуточ/i.exec(lower);
+      if (mRest){
+        var beforeAmts = amounts.filter(function(a){ return a.idx < mRest.index; });
+        var afterAmts = amounts.filter(function(a){ return a.idx >= mRest.index; });
+        if (beforeAmts.length === 0 && afterAmts.length > 0) continue;
+      }
+      var date = dates[0];
+      var chosen = null;
+      if (amounts.length){
+        var restIdx = lower.indexOf('остат');
+        var cands = [];
+        for (var a=0;a<amounts.length;a++){
+          if (restIdx < 0 || amounts[a].idx < restIdx) cands.push(amounts[a]);
+        }
+        chosen = cands.length ? cands[cands.length-1] : amounts[amounts.length-1];
+      }
+      var desc = buildDesc(line, chosen);
+      if (chosen && desc){
+        if (pending){ // закрываем висящую строку без суммы
+          if (pending.parts.join(' ').trim()) closeDateLine(txns, pending);
+          pending = null;
+        }
+        txns.push(makeTxn(date.raw, desc, chosen.val));
+      } else {
+        // есть дата, но суммы пока нет — возможно, описание разбито на несколько строк
+        pending = { date: date.raw, parts: [] };
+        if (desc) pending.parts.push(desc);
+      }
+    } else if (amounts.length){
+      // строка-продолжение с суммой (у многострочной операции)
+      if (pending){
+        var amt = amounts[amounts.length-1];
+        var before = line.slice(0, Math.max(0, amt.idx)).trim();
+        if (before) pending.parts.push(before);
+        var pdesc = pending.parts.join(' ').replace(/\s+/g,' ').trim();
+        if (pdesc) txns.push(makeTxn(pending.date, pdesc, amt.val));
+        pending = null;
+      }
+    } else {
+      if (pending) pending.parts.push(line.trim());
+    }
+  }
+  if (pending) closeDateLine(txns, pending);
+  return txns;
+}
+
+function closeDateLine(txns, pending){
+  var desc = pending.parts.join(' ').trim();
+  if (!desc) return;
+  var amt = extractAmounts(desc);
+  if (amt.length){
+    var line = desc.replace(/[\u00A0]/g,' ');
+    var chosen = amt[amt.length-1];
+    if (chosen){
+      var d = buildDesc(line, chosen);
+      if (d && d !== desc) txns.push(makeTxn(pending.date, d, chosen.val));
+      else txns.push(makeTxn(pending.date, desc, chosen.val));
+      return;
+    }
+  }
+  txns.push(makeTxn(pending.date, desc, NaN));
+}
+
+function buildDesc(line, amtInfo){
+  var re = /\b\d{1,2}[.\/-]\d{1,2}[.\/-]\d{2,4}\b/g, m, afterLastDate = 0;
+  while ((m = re.exec(line))) afterLastDate = m.index + m[0].length;
+  var end = amtInfo ? amtInfo.idx : line.length;
+  var rest = line.toLowerCase().indexOf('остат');
+  if (rest > afterLastDate && rest < end) end = rest;
+  var d = line.slice(afterLastDate, end).replace(/\s{2,}/g,' ').trim();
+  d = d.replace(/\s*(?:₽|руб\.?|р\.)\s*$/i,'');
+  return d.replace(/^[|;:,\-\s]+/,'').trim();
+}
+
+function makeTxn(dateRaw, descRaw, amount){
+  var date = parseDateFlex(dateRaw);
+  return { date: date, desc: cleanDesc(descRaw), amount: amount, hint: autoHint(descRaw) };
+}
+
+/* Разбор Excel/CSV (по колонкам) */
+function detectColumns(rows){
+  var cols = { date:-1, amount:-1, desc:-1, hint:-1, type:-1 };
+  var headerIdx = -1;
+  for (var i=0;i<Math.min(15, rows.length);i++){
+    var r = rows[i];
+    if (!r || !r.length) continue;
+    var norm = [];
+    for (var c=0;c<r.length;c++) norm.push(String(r[c]==null?'':r[c]).toLowerCase().trim());
+    var joined = norm.join(' ');
+    var hasDate = norm.some(function(x){ return /дата|date/.test(x); });
+    var hasAmount = norm.some(function(x){ return /сумм|amount|дебет|кредит|приход|расход/.test(x); });
+    if (joined && hasDate && hasAmount){
+      headerIdx = i;
+      for (var j=0;j<norm.length;j++){
+        if (cols.date < 0 && /дата|date/.test(norm[j])) cols.date = j;
+        if (cols.amount < 0 && /сумм|amount/.test(norm[j])) cols.amount = j;
+        // описание ищем по словам «описан», «назначен», «детали», не по «операции»
+        if (cols.desc < 0 && /описан|назначен|детал|комментар|информац|примечан/.test(norm[j])) cols.desc = j;
+        if (cols.hint < 0 && /категор/.test(norm[j])) cols.hint = j;
+        if (cols.type < 0 && /^тип|тип опера|вид опера|направл/.test(norm[j])) cols.type = j;
+      }
+      // если описание так и не нашли — возьмём колонку «…операции», которая ещё не занята
+      if (cols.desc < 0){
+        for (var k2=0;k2<norm.length;k2++){
+          if (k2 !== cols.date && k2 !== cols.amount && k2 !== cols.hint && k2 !== cols.type && /операци|описани|содерж/.test(norm[k2])){
+            cols.desc = k2; break;
+          }
+        }
+      }
+      break;
+    }
+  }
+  return { headerIdx: headerIdx, cols: cols };
+}
+
+/* Узнаём, похожа ли Excel-выписка на конвертацию СберБанк Онлайн
+   (заголовки «Дата операции», «Остаток средств», «Сумма в валюте счёта»,
+   но колонки данных съехали из-за объединённых ячеек конвертера). */
+function looksLikeSberExcel(rows){
+  for (var i=0;i<Math.min(25, rows.length);i++){
+    var joined = (rows[i]||[]).map(function(c){ return String(c==null?'':c).toLowerCase(); }).join(' ');
+    if (joined.indexOf('дата операции') >= 0 &&
+        joined.indexOf('остаток средств') >= 0 &&
+        (joined.indexOf('сумма в валюте') >= 0 || joined.indexOf('код авторизации') >= 0)) return true;
+  }
+  return false;
+}
+
+/* Поиск колонок по содержимому (не по заголовку) — надёжно для конвертированных выписок */
+function detectSberColumnsByContent(rows){
+  var maxCols = 0;
+  for (var i=0;i<rows.length;i++) if (rows[i] && rows[i].length > maxCols) maxCols = rows[i].length;
+  if (maxCols < 3) return null;
+  var dateC=[], timeC=[], moneyC=[], moneyFmtC=[], textC=[];
+  for (var j=0;j<maxCols;j++){ dateC[j]=0; timeC[j]=0; moneyC[j]=0; moneyFmtC[j]=0; textC[j]=0; }
+  for (var r=0;r<rows.length;r++){
+    var row = rows[r] || [];
+    for (var c=0;c<row.length;c++){
+      var v = row[c];
+      if (v === null || v === undefined || v === '') continue;
+      if (v instanceof Date && !isNaN(v)){ dateC[c]++; continue; }
+      var s = String(v).trim();
+      if (parseDateFlex(s)){ dateC[c]++; continue; }      // 01.01.2026 / 2026-01-01
+      if (/^\d{1,2}:\d{2}$/.test(s)){ timeC[c]++; continue; } // время — не сумма
+      var amt = parseAmountToken(s);
+      if (amt !== null){
+        moneyC[c]++;
+        if (/^\+/.test(s) || /[.,]\d{1,2}$/.test(s) || / \d{3}/.test(s)) moneyFmtC[c]++;
+        continue;
+      }
+      if (/[a-zа-яё]/i.test(s)) textC[c]++;
+    }
+  }
+  function argMax(arr, exclude){
+    var best=-1, bestN=0;
+    for (var j=0;j<arr.length;j++){
+      if (exclude && exclude.indexOf(j) >= 0) continue;
+      if (arr[j] > bestN){ bestN = arr[j]; best = j; }
+    }
+    return bestN > 0 ? best : -1;
+  }
+  var dateIdx = argMax(dateC, []);
+  var timeIdx = argMax(timeC, []);
+  // колонки сумм: «красиво» отформатированные (с '+'/','/' 000').
+  // левая — сумма операции, правая — остаток средств
+  var fmtCols = [];
+  for (var k=0;k<maxCols;k++) if (moneyFmtC[k] > 0) fmtCols.push(k);
+  var amountIdx = -1, balanceIdx = -1;
+  for (var m=0;m<fmtCols.length;m++){
+    if (fmtCols[m] !== dateIdx && fmtCols[m] !== timeIdx){
+      if (amountIdx < 0) amountIdx = fmtCols[m];
+      balanceIdx = fmtCols[m];
+    }
+  }
+  if (amountIdx < 0){
+    for (var m2=0;m2<maxCols;m2++){
+      if (moneyC[m2] > 0 && m2 !== dateIdx && m2 !== timeIdx){
+        if (amountIdx < 0) amountIdx = m2;
+        balanceIdx = m2;
+      }
+    }
+  }
+  var descIdx = argMax(textC, [dateIdx, timeIdx, amountIdx, balanceIdx]);
+  if (dateIdx < 0 || amountIdx < 0 || descIdx < 0) return null;
+  return { date: dateIdx, amount: amountIdx, balance: balanceIdx, desc: descIdx };
+}
+
+/* Основной парсер конвертированной Excel-выписки Сбера.
+   Операция = строка с датой и суммой (категория рядом), следом часто идёт
+   строка деталей с описанием продавца. */
+function parseSberbankExcel(rows){
+  var cols = detectSberColumnsByContent(rows);
+  if (!cols) return [];
+  if (FILE_META) FILE_META.sberCols = cols;
+  var txns = [];
+  var pending = null;
+  function close(){
+    if (!pending) return;
+    var desc = pending.descParts.join(' ').replace(/\s+/g,' ').trim();
+    if (!desc) desc = pending.cat;
+    if (desc) txns.push({ date: pending.date, desc: desc, amount: pending.amount, hint: pending.cat });
+    pending = null;
+  }
+  for (var i=0;i<rows.length;i++){
+    var row = rows[i] || [];
+    var dv = row[cols.date];
+    if (dv === null || dv === undefined || dv === '') continue;
+    var date = parseDateFlex(dv);
+    if (!date) continue;
+    var av = row[cols.amount];
+    var sText = String(row[cols.desc] == null ? '' : row[cols.desc]).replace(/\s+/g,' ').trim();
+    var hasAmount = av !== null && av !== undefined && av !== '' && parseAmountToken(String(av).trim()) !== null;
+    if (hasAmount){
+      close();
+      var raw = String(av).trim();
+      var isPlus = /^\+/.test(raw);
+      var amount = Math.abs(parseAmountToken(raw));
+      if (!amount || isNaN(amount)){ pending = null; continue; }
+      pending = {
+        date: date,
+        cat: cleanSberDesc(sText),
+        amount: isPlus ? amount : -amount,
+        descParts: []
+      };
+    } else if (sText && pending){
+      // строка деталей: дата обработки, код авторизации, продавец
+      pending.descParts.push(cleanSberDesc(sText));
+    }
+  }
+  close();
+  return txns;
+}
+
+function parseExcelToTxns(rows){
+  var det = detectColumns(rows);
+  if (FILE_META) FILE_META.cols = det.cols;
+  var txns = [];
+  var start = det.headerIdx >= 0 ? det.headerIdx + 1 : 0;
+  var c = det.cols;
+  var fallbackMode = det.headerIdx < 0;
+
+  for (var i=start;i<rows.length;i++){
+    var r = rows[i];
+    if (!r || !r.length) continue;
+    var str = function(j){ return r[j]==null ? '' : String(r[j]).trim(); };
+    var date = null, amount = NaN, desc = '', hint = '', type = '';
+
+    if (!fallbackMode){
+      date = c.date >= 0 ? parseDateFlex(r[c.date]) : null;
+      amount = c.amount >= 0 ? parseAmountToken(str(c.amount)) : NaN;
+      desc = c.desc >= 0 ? str(c.desc) : '';
+      hint = c.hint >= 0 ? str(c.hint) : '';
+      type = c.type >= 0 ? str(c.type).toLowerCase() : '';
+    } else {
+      // попытка угадать колонки по содержимому: дата, потом текст, потом сумма
+      var dateIdx=-1, amountIdx=-1, textIdxs=[];
+      for (var j=0;j<r.length;j++){
+        var cell = str(j);
+        if (!cell) continue;
+        if (dateIdx < 0 && parseDateFlex(cell)) { dateIdx = j; continue; }
+        if (/^(-?[\d\s\u00A0.,]+)$/.test(cell) && parseAmountToken(cell) !== null){ amountIdx = j; continue; }
+        if (j !== dateIdx && j !== amountIdx) textIdxs.push(j);
+      }
+      if (dateIdx >= 0 && amountIdx >= 0){
+        date = parseDateFlex(r[dateIdx]);
+        amount = parseAmountToken(str(amountIdx));
+        desc = textIdxs.map(str).join(' ');
+      }
+    }
+    if (!date) continue;
+    if (isNaN(amount) && !desc) continue;
+    if (desc === '') desc = str(c.desc >=0 ? c.desc : (r.length-1)) || 'Без описания';
+    if (!desc && !isNaN(amount)) desc = 'Операция от ' + date;
+    if (!isNaN(amount)){
+      // компенсация знака по типу операции
+      if (/расход|списан|оплат|дебет|пополнение чужой/i.test(type) && amount > 0) amount = -amount;
+      if (/приход|зачислен|доход|кредит/i.test(type) && amount < 0) amount = -amount;
+    }
+    txns.push({ date: date, desc: cleanDesc(desc), amount: amount, hint: hint });
+  }
+  return txns;
+}
+
+/* ============================================================
+   Финализация транзакций
+============================================================ */
+function finalize(list){
+  var out = [];
+  for (var i=0;i<list.length;i++){
+    var t = list[i];
+    if (!t.date) continue;
+    if (isNaN(t.amount)) continue; // неполные строки без суммы пропускаем
+    var isIncome = t.amount >= 0;
+    var cat = isIncome ? { cat: 'income', source: 'income' } : categorize(t.desc, t.hint);
+    out.push({
+      id: i,
+      date: t.date,
+      desc: t.desc || 'Без описания',
+      amount: t.amount,
+      category: cat.cat,
+      catSource: cat.source,
+      isIncome: isIncome
+    });
+  }
+  return out;
+}
+
+/* ============================================================
+   Данные для примера (3 месяца)
+============================================================ */
+function mulberry32(seed){
+  return function(){
+    seed |= 0; seed = seed + 0x6D2B79F5 | 0;
+    var t = Math.imul(seed ^ seed >>> 15, 1 | seed);
+    t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+    return ((t ^ t >>> 14) >>> 0) / 4294967296;
+  };
+}
+function round2(v){ return Math.round(v * 100) / 100; }
+
+var SAMPLE = [
+  { m:'ПЯТЕРОЧКА 4820', cat:'food', min:750, max:2400, w:7 },
+  { m:'ПЕРЕКРЕСТОК', cat:'food', min:1100, max:3400, w:2 },
+  { m:'МАГНИТ У ДОМА', cat:'food', min:500, max:1800, w:3 },
+  { m:'ВКУСВИЛЛ', cat:'food', min:600, max:1700, w:2 },
+  { m:'РЫНОК НА КАШИРКЕ', cat:'food', min:900, max:2600, w:2 },
+  { m:'ШАУРМА 24', cat:'cafe', min:260, max:480, w:3 },
+  { m:'ЯНДЕКС ЕДА', cat:'cafe', min:700, max:2100, w:4 },
+  { m:'КОФЕ С СОБОЙ', cat:'cafe', min:170, max:320, w:6 },
+  { m:'ДОДО ПИЦЦА', cat:'cafe', min:550, max:950, w:2 },
+  { m:'ВКУСНО И ТОЧКА', cat:'cafe', min:300, max:680, w:3 },
+  { m:'ЯНДЕКС ТАКСИ', cat:'transport', min:190, max:700, w:6 },
+  { m:'МЕТРО ПО ТРОЙКЕ', cat:'transport', min:65, max:190, w:9 },
+  { m:'ДЕЛИМОБИЛЬ', cat:'transport', min:280, max:950, w:2 },
+  { m:'АЗС ГАЗПРОМНЕФТЬ', cat:'transport', min:1900, max:3400, w:1 },
+  { m:'ПАРКОВКА ГОРОД', cat:'transport', min:100, max:250, w:2 },
+  { m:'ЯНДЕКС ПЛЮС', cat:'subs', fixed:299, w:1 },
+  { m:'КИНОПОИСК HD', cat:'subs', fixed:399, w:1 },
+  { m:'iCLOUD+', cat:'subs', fixed:99, w:1 },
+  { m:'ТЕЛЕГРАМ ПРЕМИУМ', cat:'subs', fixed:99, w:1 },
+  { m:'МТС СВЯЗЬ', cat:'subs', fixed:350, w:1 },
+  { m:'OZON', cat:'market', min:900, max:5200, w:3 },
+  { m:'WILDBERRIES', cat:'market', min:1000, max:4100, w:3 },
+  { m:'АЛИЭКСПРЕСС', cat:'market', min:700, max:2900, w:1 },
+  { m:'ЯНДЕКС МАРКЕТ', cat:'market', min:800, max:2600, w:1 },
+  { m:'МОСЭНЕРГОСБЫТ', cat:'housing', min:2900, max:3600, w:1 },
+  { m:'МГТС ДОМ.РУ', cat:'housing', fixed:590, w:1 },
+  { m:'АРЕНДА КВАРТИРЫ', cat:'housing', fixed:34000, w:1 },
+  { m:'АПТЕКА 36.6', cat:'health', min:350, max:1600, w:1 },
+  { m:'ИНВИТРО', cat:'health', min:1500, max:3400, w:0.5 },
+  { m:'X-FIT ФИТНЕС', cat:'health', fixed:2990, w:1 },
+  { m:'КАРО КИНО', cat:'fun', min:800, max:1700, w:1 },
+  { m:'ЧИТАЙ-ГОРОД', cat:'fun', min:400, max:1100, w:1 },
+  { m:'БАР СИНЯЯ ЛАМПА', cat:'fun', min:900, max:1800, w:1 },
+  { m:'ПЕРЕВОД НА КАРТУ', cat:'transfer', min:500, max:3000, w:1 },
+  { m:'ХОЗТОВАРЫ ВСЁ ДЛЯ ДОМА', cat:'other', min:400, max:2000, w:1 }
+];
+var SAMPLE_INCOME = [
+  { m:'ЗАЧИСЛЕНИЕ ЗАРПЛАТЫ', fixed:132000, day:5 },
+  { m:'КЭШБЭК СПАСИБО', min:280, max:720, day:null },
+  { m:'ВОЗВРАТ ПОКУПКИ OZON', fixed:2490, day:14 }
+];
+
+function genSampleData(){
+  var rng = mulberry32(20240901);
+  var now = new Date();
+  var out = [];
+  var monthStart = [];
+  for (var k=3;k>=1;k--){
+    var d = new Date(now.getFullYear(), now.getMonth()-k, 1);
+    monthStart.push(d);
+  }
+  var factors = [1.0, 1.09, 0.94];
+  for (var mi=0; mi<3; mi++){
+    var md = monthStart[mi];
+    var dim = new Date(md.getFullYear(), md.getMonth()+1, 0).getDate();
+    var f = factors[mi];
+    for (var s=0;s<SAMPLE.length;s++){
+      var item = SAMPLE[s];
+      var count = Math.round(item.w * f);
+      if (item.w % 1 !== 0){
+        count = (mi % 2 === 0) ? Math.max(1, Math.round(item.w*2*f)) : 0;
+      }
+      for (var cc=0;cc<count;cc++){
+        var day = 1 + Math.floor(rng()*dim);
+        var amount = (item.fixed != null) ? item.fixed : round2(item.min + rng()*(item.max - item.min));
+        out.push({ date: iso(md.getFullYear(), md.getMonth(), day), desc: item.m, amount: -amount });
+      }
+    }
+    for (var ii=0; ii<SAMPLE_INCOME.length; ii++){
+      var inc = SAMPLE_INCOME[ii];
+      if (inc.m === 'ВОЗВРАТ ПОКУПКИ OZON' && mi !== 1) continue;
+      var d2 = inc.day || (1 + Math.floor(rng()*dim));
+      var amt = (inc.fixed != null) ? inc.fixed : round2(inc.min + rng()*(inc.max - inc.min));
+      out.push({ date: iso(md.getFullYear(), md.getMonth(), d2), desc: inc.m, amount: amt });
+    }
+  }
+  return out;
+}
+
+/* ============================================================
+   Загрузка и применение данных
+============================================================ */
+function applyTransactions(list, fileName){
+  if (!list || !list.length){
+    showStatus('😕 Не удалось найти операции в файле. Попробуйте PDF/Excel выписку из СберБанк Онлайн или кнопку «Посмотреть на примере».', true);
+    return;
+  }
+  var t = finalize(list);
+  t.sort(function(a,b){ return a.date === b.date ? b.amount - a.amount : (a.date < b.date ? -1 : 1); });
+  state.txns = t;
+  state.search = '';
+  state.fileName = fileName || '';
+  var months = monthKeys();
+  // по умолчанию выбираем последний месяц с достаточным числом операций
+  // (чтобы не «сесть» на декабрьский хвост из 1–2 операций)
+  state.selectedMonth = months.length ? months[months.length-1] : null;
+  for (var mi = months.length-1; mi >= 0; mi--){
+    if (monthStats(months[mi]).count >= 10){ state.selectedMonth = months[mi]; break; }
+  }
+  $('app').classList.remove('hidden');
+  $('hero').classList.add('hidden');
+  var exCount = t.filter(function(x){ return !x.isIncome; }).length;
+  var inCount = t.length - exCount;
+  $('fileChip').textContent = '📄 ' + (fileName || 'Демо-выписка за 3 месяца') + ' · ' + t.length +
+    ' операций (' + exCount + ' расходов, ' + inCount + ' доходов) · всё обработано локально';
+  // Для PDF всегда показываем «технические детали», чтобы при проблемах было видно, как приложение читает файл
+  if (FILE_META && FILE_META.kind === 'pdf'){
+    showDiag(buildDiagText({ name: fileName || '', size: 0 }));
+    if (FILE_META.lowRecognition){
+      $('fileChip').textContent += ' ⚠ Распознано мало операций — откройте «Технические детали» и сохраните извлечённый текст.';
+    }
+  } else {
+    showDiag(null);
+  }
+  renderAll();
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+  revealCards();
+}
+
+async function loadFile(file){
+  if (typeof XLSX === 'undefined' || typeof pdfjsLib === 'undefined'){
+    showStatus('⚠ Не удалось загрузить библиотеки чтения файлов. Проверьте подключение к интернету и обновите страницу.', true);
+    return;
+  }
+  var ext = (file.name.split('.').pop() || '').toLowerCase();
+  if (['pdf','xlsx','xls','csv'].indexOf(ext) < 0){
+    showStatus('❌ Поддерживаются только файлы PDF, Excel (xlsx/xls) и CSV.', true);
+    return;
+  }
+  if (file.size > 15000000){
+    showStatus('❌ Файл больше 15 МБ — возьмите выписку за месяц.', true);
+    return;
+  }
+  showStatus('⏳ Анализируем файл… Это займёт пару секунд.');
+  showDiag(null);
+  FILE_META = null;
+  try {
+    var rows, list;
+    if (ext === 'pdf'){
+      var lines = await parsePDF(file);
+      var sber = isSberbankLayout(lines);
+      try {
+        list = sber ? parseSberbankPdf(lines) : parseLinesToTxns(lines);
+      } catch(e1){ list = null; }
+      // страховка: если специальный парсер не справился, пробуем универсальный (и наоборот)
+      if (!list || !list.length){
+        try {
+          list = sber ? parseLinesToTxns(lines) : parseSberbankPdf(lines);
+        } catch(e2){ list = null; }
+      }
+    } else {
+      rows = await parseExcel(file);
+      if (looksLikeSberExcel(rows)){
+        list = parseSberbankExcel(rows);
+        if (!list || !list.length) list = parseExcelToTxns(rows);
+      } else {
+        list = parseExcelToTxns(rows);
+        if (!list || !list.length) list = parseSberbankExcel(rows);
+      }
+    }
+    if (!list || !list.length){
+      showStatus('😕 Не удалось найти операции в файле. Что видит приложение — показано ниже.', true);
+      showDiag(buildDiagText(file));
+      return;
+    }
+    showStatus('');
+    showDiag(null);
+    applyTransactions(list, file.name);
+  } catch(err){
+    console.error(err);
+    showStatus('😕 Ошибка при чтении файла. Что видит приложение — показано ниже.', true);
+    showDiag(buildDiagText(file) + (err && err.message ? '\n\nОшибка: ' + err.message : ''));
+  }
+}
+
+function buildDiagText(file){
+  var m = FILE_META || {};
+  var lines = [];
+  lines.push('Файл: ' + (file ? file.name : '—'));
+  lines.push('Размер: ' + (file ? (file.size/1024).toFixed(1) + ' КБ' : '—'));
+  lines.push('Формат: ' + (m.kind || '—'));
+  if (m.kind === 'pdf'){
+    lines.push('Страниц: ' + m.pages + ', строк текста извлечено: ' + m.lines);
+    if (m.mainLines != null) lines.push('Найдено строк-операций (дата+время): ' + m.mainLines);
+    if (m.lowRecognition) lines.push('ВНИМАНИЕ: распознано мало операций относительно числа строк выписки.');
+  } else {
+    lines.push('Листов: ' + m.sheets + ', строк: ' + m.rows);
+    if (m.cols){
+      lines.push('Распознанные колонки: Дата=' + (m.cols.date>=0?m.cols.date:'нет') +
+        ', Сумма=' + (m.cols.amount>=0?m.cols.amount:'нет') +
+        ', Описание=' + (m.cols.desc>=0?m.cols.desc:'нет') +
+        ', Категория=' + (m.cols.hint>=0?m.cols.hint:'нет'));
+    }
+  }
+  lines.push('');
+  lines.push('Первые строки файла, как их видит приложение:');
+  lines.push('------------------------------------------');
+  var sample = (m.sample || []).slice(0, 40);
+  if (sample.length){
+    for (var i=0;i<sample.length;i++) lines.push(String(sample[i]).slice(0, 200));
+  } else {
+    lines.push('(пусто — текст не извлёкся, возможно, это сканированный PDF без текстового слоя)');
+  }
+  lines.push('------------------------------------------');
+  lines.push('Совет: для PDF нужен текстовый слой (СберБанк Онлайн его создаёт). Если вы перетащили сканы/фото — выберите «Выписка» в банке, а не документы.');
+  return lines.join('\n');
+}
+
+function showDiag(text){
+  var el = $('diag');
+  if (!el) return;
+  if (text){
+    el.classList.remove('hidden');
+    $('diagBody').textContent = text;
+  } else {
+    el.classList.add('hidden');
+    $('diagBody').textContent = '';
+  }
+}
+/* Скачивание извлечённого текста — удобно прислать для отладки */
+(function(){
+  var btn = $('dlText');
+  if (!btn) return;
+  btn.addEventListener('click', function(){
+    var m = FILE_META || {};
+    var content = (m.raw || []).join('\n');
+    if (!content) content = 'Нет данных для скачивания.';
+    var blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'vytyazhka_text.txt';
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(function(){ try { URL.revokeObjectURL(a.href); } catch(e){} }, 2000);
+  });
+})();
+
+function showStatus(msg, isErr){
+  var el = $('status');
+  el.textContent = msg || '';
+  el.className = isErr ? 'err' : '';
+}
+
+/* ============================================================
+   Агрегации
+============================================================ */
+function expenses(){ return state.txns.filter(function(t){ return !t.isIncome; }); }
+function incomes(){ return state.txns.filter(function(t){ return t.isIncome; }); }
+function monthKeys(){
+  var set = {};
+  state.txns.forEach(function(t){ set[t.date.slice(0,7)] = 1; });
+  return Object.keys(set).sort();
+}
+function monthStats(key){
+  var spent = 0, earned = 0, count = 0;
+  state.txns.forEach(function(t){
+    if (t.date.slice(0,7) !== key) return;
+    if (t.isIncome) earned += t.amount; else { spent += -t.amount; count++; }
+  });
+  return { spent:spent, earned:earned, count:count, days: daysInMonth(key) };
+}
+function catTotals(key){
+  var totals = {};
+  CAT_ORDER.forEach(function(c){ totals[c] = 0; });
+  state.txns.forEach(function(t){
+    if (key && t.date.slice(0,7) !== key) return;
+    if (t.isIncome) return;
+    if (totals[t.category] == null) totals[t.category] = 0;
+    totals[t.category] += -t.amount;
+  });
+  return totals;
+}
+
+/* ============================================================
+   Отрисовка
+============================================================ */
+function renderAll(){
+  renderMonthTabs();
+  renderKPIs();
+  renderCatChart();
+  renderDailyChart();
+  renderMonthsChart();
+  renderTopChart();
+  renderSubs();
+  renderTable();
+  renderInsights();
+}
+
+function renderMonthTabs(){
+  var keys = monthKeys();
+  if (!keys.length) return;
+  var wrap = $('monthTabs');
+  wrap.innerHTML = '';
+  keys.forEach(function(k){
+    var btn = document.createElement('button');
+    btn.textContent = monthNameRu(k);
+    btn.className = (k === state.selectedMonth) ? 'active' : '';
+    btn.addEventListener('click', function(){
+      state.selectedMonth = k;
+      renderAll();
+    });
+    wrap.appendChild(btn);
+  });
+}
+
+function animateValue(el, target, suffix){
+  if (!el) return;
+  var from = 0, start = null, dur = 700;
+  function step(ts){
+    if (!start) start = ts;
+    var p = Math.min(1, (ts - start) / dur);
+    var e = 1 - Math.pow(1 - p, 3);
+    el.textContent = fmtInt(from + (target - from) * e) + (suffix||'');
+    if (p < 1) requestAnimationFrame(step);
+  }
+  requestAnimationFrame(step);
+}
+
+function renderKPIs(){
+  var key = state.selectedMonth;
+  var st = monthStats(key);
+  var earned, spent, saved;
+  earned = st.earned; spent = st.spent; saved = earned - spent;
+  var avgDay = st.days ? spent / st.days : 0;
+  var html = '';
+  html += kpiCard('Потрачено в ' + MONTHS_RU_GEN[+key.split('-')[1]-1], spent, 'bad', 'за выбранный месяц');
+  html += kpiCard('Доходы', earned, 'good', 'за выбранный месяц');
+  html += kpiCard(saved >= 0 ? 'Остаток' : 'Перерасход', Math.abs(saved), saved >= 0 ? 'good' : 'bad', saved >= 0 ? 'осталось от доходов' : 'превышение расходов');
+  html += kpiCard('В среднем в день', avgDay, 'violet', 'траты за месяц');
+  html += kpiCard('Операций', st.count, '', 'расходных за месяц');
+  $('kpis').innerHTML = html;
+  $('capCat').textContent = 'Расходы за ' + monthNameRu(key) + ', всего ' + fmt(spent);
+  $('capDaily').textContent = 'Сумма расходов за каждый день · ' + monthNameRu(key);
+}
+
+function kpiCard(label, value, cls, note){
+  return '<div class="kpi ' + cls + '"><div class="k-label">' + esc(label) + '</div><div class="k-value">' +
+    fmtInt(value) + ' <span style="font-size:13px">₽</span></div><div class="k-note">' + esc(note) + '</div></div>';
+}
+
+function chartUpdate(id, data, opts){
+  var ch = state.charts[id];
+  if (!ch) return;
+  ch.data = data;
+  if (opts) ch.options = opts;
+  ch.update();
+  if (ch.__revealed && $('app') && !$('app').classList.contains('hidden')) {}
+}
+
+function renderCatChart(){
+  var totals = catTotals(state.selectedMonth);
+  var labels = [], data = [], colors = [];
+  for (var i=0;i<CAT_ORDER.length;i++){
+    var c = CAT_ORDER[i];
+    if (totals[c] > 0){ labels.push(CATS[c].label); data.push(Math.round(totals[c])); colors.push(CATS[c].color); }
+  }
+  var ch = state.charts.cat;
+  if (!ch){
+    ch = new Chart($('catChart'), {
+      type: 'doughnut',
+      data: { labels: labels, datasets: [{ data: data, backgroundColor: colors, borderWidth: 3, borderColor: '#fff', hoverOffset: 8 }] },
+      options: {
+        responsive: true, maintainAspectRatio: false, cutout: '60%',
+        plugins: {
+          legend: { position: 'bottom', labels: { usePointStyle: true, pointStyle: 'circle', boxWidth: 7, padding: 14, font: { size: 12, weight: '600' } } },
+          tooltip: { callbacks: { label: function(ctx){ return ' ' + ctx.label + ': ' + fmt(ctx.parsed); } } }
+        },
+        animation: { animateRotate: true, animateScale: true }
+      }
+    });
+    state.charts.cat = ch;
+  } else {
+    ch.data.labels = labels;
+    ch.data.datasets[0].data = data;
+    ch.data.datasets[0].backgroundColor = colors;
+    ch.update();
+  }
+}
+
+function renderDailyChart(){
+  var key = state.selectedMonth;
+  var dim = daysInMonth(key);
+  var byDay = {};
+  state.txns.forEach(function(t){
+    if (t.isIncome || t.date.slice(0,7) !== key) return;
+    var d = +t.date.slice(8,10);
+    byDay[d] = (byDay[d] || 0) + (-t.amount);
+  });
+  var labels = [], data = [];
+  for (var d=1; d<=dim; d++){
+    labels.push(String(d));
+    data.push(byDay[d] ? Math.round(byDay[d]) : null);
+  }
+  var ch = state.charts.daily;
+  if (!ch){
+    ch = new Chart($('dailyChart'), {
+      type: 'line',
+      data: { labels: labels, datasets: [{ data: data, borderColor: '#6366f1', backgroundColor: 'rgba(99,102,241,.12)', fill: true, tension: .4, borderWidth: 2.5, pointRadius: 0, pointHoverRadius: 5, pointBackgroundColor: '#6366f1' }] },
+      options: {
+        responsive: true, maintainAspectRatio: false,
+        plugins: { legend: { display: false }, tooltip: { callbacks: { label: function(ctx){ return ctx.parsed.y == null ? '' : ' ' + fmt(ctx.parsed.y); } } } },
+        scales: {
+          x: { grid: { display: false }, ticks: { maxTicksLimit: 8 } },
+          y: { beginAtZero: true, grid: { color: '#eef2f7' }, ticks: { callback: function(v){ return v.toLocaleString('ru-RU'); } } }
+        },
+        animation: { duration: 900 }
+      }
+    });
+    state.charts.daily = ch;
+  } else {
+    ch.data.labels = labels;
+    ch.data.datasets[0].data = data;
+    ch.update();
+  }
+}
+
+function renderMonthsChart(){
+  var keys = monthKeys();
+  var labels = [], spent = [], earned = [];
+  keys.forEach(function(k){
+    var st = monthStats(k);
+    labels.push(MONTHS_RU[+k.split('-')[1]-1]);
+    spent.push(Math.round(st.spent));
+    earned.push(Math.round(st.earned));
+  });
+  var ch = state.charts.months;
+  if (!ch){
+    ch = new Chart($('monthsChart'), {
+      type: 'bar',
+      data: {
+        labels: labels,
+        datasets: [
+          { label: 'Расходы', data: spent, backgroundColor: '#6366f1', borderRadius: 8, maxBarThickness: 46 },
+          { label: 'Доходы', data: earned, backgroundColor: '#22c55e', borderRadius: 8, maxBarThickness: 46 }
+        ]
+      },
+      options: {
+        responsive: true, maintainAspectRatio: false,
+        plugins: { legend: { position: 'bottom', labels: { usePointStyle: true, pointStyle: 'circle', boxWidth: 7 } }, tooltip: { callbacks: { label: function(ctx){ return ' ' + ctx.dataset.label + ': ' + fmt(ctx.parsed.y); } } } },
+        scales: {
+          x: { grid: { display: false } },
+          y: { beginAtZero: true, grid: { color: '#eef2f7' }, ticks: { callback: function(v){ return v.toLocaleString('ru-RU'); } } }
+        },
+        animation: { duration: 800 }
+      }
+    });
+    state.charts.months = ch;
+  } else {
+    ch.data.labels = labels;
+    ch.data.datasets[0].data = spent;
+    ch.data.datasets[1].data = earned;
+    ch.update();
+  }
+}
+
+function renderTopChart(){
+  var groups = {};
+  var ex = expenses();
+  ex.forEach(function(t){
+    var mk = merchantKey(t.desc) || 'ПРОЧЕЕ';
+    if (!groups[mk]) groups[mk] = { name: mk, total: 0, cat: t.category };
+    groups[mk].total += -t.amount;
+  });
+  var arr = [];
+  for (var g in groups) arr.push(groups[g]);
+  arr.sort(function(a,b){ return b.total - a.total; });
+  arr = arr.slice(0, 10);
+  arr.reverse(); // горизонтально: сверху максимальный
+  var labels = [], data = [], colors = [];
+  arr.forEach(function(g){
+    labels.push(g.name.length > 26 ? g.name.slice(0,25) + '…' : g.name);
+    data.push(Math.round(g.total));
+    colors.push(CATS[g.cat] ? CATS[g.cat].color : '#94a3b8');
+  });
+  var ch = state.charts.top;
+  if (!ch){
+    ch = new Chart($('topChart'), {
+      type: 'bar',
+      data: { labels: labels, datasets: [{ data: data, backgroundColor: colors, borderRadius: 6, barThickness: 15 }] },
+      options: {
+        indexAxis: 'y', responsive: true, maintainAspectRatio: false,
+        plugins: { legend: { display: false }, tooltip: { callbacks: { label: function(ctx){ return ' ' + fmt(ctx.parsed.x); } } } },
+        scales: {
+          x: { beginAtZero: true, grid: { color: '#eef2f7' }, ticks: { callback: function(v){ return v.toLocaleString('ru-RU'); } } },
+          y: { grid: { display: false }, ticks: { font: { size: 12 } } }
+        },
+        animation: { duration: 1000 }
+      }
+    });
+    state.charts.top = ch;
+  } else {
+    ch.data.labels = labels;
+    ch.data.datasets[0].data = data;
+    ch.data.datasets[0].backgroundColor = colors;
+    ch.update();
+  }
+}
+
+/* --- Подписки и регулярные списания --- */
+function findSubscriptions(){
+  var groups = {};
+  expenses().forEach(function(t){
+    var mk = merchantKey(t.desc);
+    if (!mk) return;
+    if (!groups[mk]) groups[mk] = { name: mk, cat: t.category, months: {}, amounts: [], total: 0 };
+    var g = groups[mk];
+    g.months[t.date.slice(0,7)] = 1;
+    g.amounts.push(Math.abs(t.amount));
+    g.total += Math.abs(t.amount);
+  });
+  var res = [];
+  for (var k in groups){
+    var g = groups[k];
+    var monthCount = Object.keys(g.months).length;
+    var avg = g.amounts.reduce(function(a,b){ return a+b; }, 0) / g.amounts.length;
+    var consistent = g.amounts.length > 1 && g.amounts.every(function(v){ return Math.abs(v - avg)/avg < 0.4; });
+    var low = g.name.toLowerCase();
+    var isSub = SUB_KEYWORDS.some(function(w){ return low.indexOf(w) >= 0; });
+    // регулярный платёж: повторяется по месяцам, суммы близкие и это НЕ ежедневные покупки (не чаще ~1,5 раза в месяц)
+    var ratio = g.amounts.length / Math.max(1, monthCount);
+    if (monthCount >= 2 && consistent && ratio <= 1.5){
+      g.monthly = avg; g.yearly = avg * 12; g.tag = 'Регулярный платёж';
+      res.push(g);
+    } else if (isSub && monthCount >= 1){
+      g.monthly = avg; g.yearly = avg * 12; g.tag = 'Подписка';
+      res.push(g);
+    }
+  }
+  res.sort(function(a,b){ return b.monthly - a.monthly; });
+  return res;
+}
+
+function renderSubs(){
+  var subs = findSubscriptions();
+  var list = $('subsList');
+  if (!subs.length){
+    list.innerHTML = '<div class="empty-msg">Регулярных платежей пока не найдено. Загрузите выписку минимум за 2–3 месяца, чтобы увидеть подписки и повторяющиеся списания.</div>';
+    $('subsTotal').innerHTML = '';
+    return;
+  }
+  var html = '';
+  subs.forEach(function(g){
+    var cat = CATS[g.cat] || CATS.other;
+    html += '<div class="sub-row">' +
+      '<div class="sub-ic" style="background:' + cat.color + '1a">' + catIcon(g.cat) + '</div>' +
+      '<div style="min-width:0"><div class="sub-name">' + esc(g.name) + '<span class="sub-tag">' + g.tag + '</span></div>' +
+      '<div class="sub-meta">в среднем ' + fmt(g.monthly) + ' в месяц · учитывается как «' + cat.label + '»</div></div>' +
+      '<div class="sub-right"><div class="sub-month">' + fmt(g.monthly) + '/мес</div><div class="sub-year">≈ ' + fmt(g.yearly) + ' в год</div></div>' +
+      '</div>';
+  });
+  list.innerHTML = html;
+  var totalYear = subs.reduce(function(a,g){ return a + g.yearly; }, 0);
+  $('subsTotal').innerHTML =
+    '<div class="t-l">💰 Всего уходит на подписки и регулярные платежи за год</div>' +
+    '<div class="t-v">≈ ' + fmt(totalYear) + '</div>';
+}
+
+function catIcon(cat){
+  var map = { food:'🛒', cafe:'☕', transport:'🚕', subs:'🔁', market:'📦', housing:'🏠', health:'💊', fun:'🎬', transfer:'🔀', other:'📦' };
+  return map[cat] || '💳';
+}
+
+/* --- Таблица операций --- */
+function renderTable(){
+  var q = state.search.toLowerCase();
+  var key = state.selectedMonth;
+  var rows = state.txns.filter(function(t){
+    if (t.date.slice(0,7) !== key) return false;
+    if (q && t.desc.toLowerCase().indexOf(q) < 0) return false;
+    return true;
+  });
+  rows = rows.slice().sort(function(a,b){ return a.date === b.date ? (b.id - a.id) : (a.date < b.date ? -1 : 1); });
+  rows.reverse();
+  var tbody = $('tbody');
+  tbody.innerHTML = '';
+  $('tableEmpty').classList.toggle('hidden', rows.length > 0);
+  if (!rows.length) return;
+  var html = '';
+  for (var i=0;i<rows.length;i++){
+    var t = rows[i];
+    var dd = t.date.slice(8,10) + '.' + t.date.slice(5,7) + '.' + t.date.slice(0,4);
+    html += '<tr>' +
+      '<td class="t-date">' + dd + '</td>' +
+      '<td class="t-desc"><div class="d">' + esc(t.desc) + '</div>' + sourceHint(t) + '</td>' +
+      '<td>' + catCell(t) + '</td>' +
+      '<td class="t-amount ' + (t.isIncome ? 'pos' : 'neg') + '">' + fmtSign(t.amount) + '</td>' +
+      '</tr>';
+  }
+  tbody.innerHTML = html;
+}
+
+function sourceHint(t){
+  if (t.catSource === 'user') return '<div class="hint">по вашему правилу</div>';
+  if (t.catSource === 'hint') return '<div class="hint">из выписки</div>';
+  return '';
+}
+
+function catCell(t){
+  if (t.isIncome){
+    return '<span class="income-badge">Доход</span>';
+  }
+  var cat = CATS[t.category] || CATS.other;
+  var opts = '<option value="__auto__">↺ Авто</option>';
+  for (var i=0;i<CAT_ORDER.length;i++){
+    var id = CAT_ORDER[i];
+    opts += '<option value="' + id + '"' + (id === t.category ? ' selected' : '') + '>' + CATS[id].label + '</option>';
+  }
+  return '<select class="cat-sel" data-id="' + t.id + '" style="background-color:' + cat.color + '18;border-color:' + cat.color + '55;color:#1e293b">' + opts + '</select>' +
+    '<span class="cat" style="display:none"><span class="dot" style="background:' + cat.color + '"></span>' + cat.label + '</span>';
+}
+
+/* --- Выводы --- */
+function renderInsights(){
+  var tips = buildInsights();
+  var html = '';
+  var names = ['Первый', 'Второй', 'Третий'];
+  for (var i=0;i<tips.length;i++){
+    var t = tips[i];
+    html += '<div class="insight"><div class="n">' + names[i] + '</div>' +
+      '<div class="i-ic">' + t.icon + '</div>' +
+      '<div class="i-title">' + esc(t.title) + '</div>' +
+      '<div class="i-text">' + esc(t.text) + '</div>' +
+      (t.save > 0 ? '<div class="i-save">💰 до ' + fmt(t.save) + ' в год</div>' : '') +
+      '</div>';
+  }
+  $('insights').innerHTML = html;
+  $('insightsNote').textContent = 'Оценки приблизительные: средний месяц за загруженный период × 12. Реальная экономия зависит от ваших привычек — это ориентир, а не гарантия.';
+}
+
+function buildInsights(){
+  var ex = expenses();
+  var keys = monthKeys();
+  var monthsCount = Math.max(1, keys.length);
+  var subs = findSubscriptions();
+  var subsYear = subs.reduce(function(a,g){ return a + g.yearly; }, 0);
+  // для «выводов» считаем реально отключаемые подписки (по названию: плюс, музыка, связь, фитнес и т.п.)
+  var subCuts = subs.filter(function(g){
+    var low = g.name.toLowerCase();
+    return SUB_KEYWORDS.some(function(w){ return low.indexOf(w) >= 0; });
+  });
+  var subsYearCut = subCuts.reduce(function(a,g){ return a + g.yearly; }, 0);
+  var tips = [];
+  var totalSpent = 0;
+  keys.forEach(function(k){ totalSpent += monthStats(k).spent; });
+  var earned = 0;
+  incomes().forEach(function(t){ earned += t.amount; });
+
+  // Тратим больше положенного?
+  if (keys.length && totalSpent > earned && earned > 0){
+    tips.push({
+      icon: '🚨',
+      title: 'Расходы выше доходов',
+      text: 'За загруженный период потрачено ' + fmt(totalSpent) + ', а получено ' + fmt(earned) + '. Разница покрывается за счёт накоплений. Главное — сократить переменные расходы: кафе, маркетплейсы и развлечения.',
+      save: Math.round((totalSpent - earned) / monthsCount * 12)
+    });
+  }
+
+  var nonFixed = {};
+  ex.forEach(function(t){
+    if (t.category === 'housing' || t.category === 'transfer' || t.category === 'subs') return;
+    nonFixed[t.category] = (nonFixed[t.category] || 0) + (-t.amount);
+  });
+
+  function yearlyOf(cat){
+    return (nonFixed[cat] || 0) / monthsCount * 12;
+  }
+
+  if (subsYearCut >= 5000 || (subs.length > 4 && subsYear >= 15000)) {
+    tips.push({
+      icon: '🔁',
+      title: 'Подписки копятся незаметно',
+      text: 'За год на подписки и регулярные списания уходит ' + fmt(subsYear) + '. Отключите то, чем пользуетесь реже раза в неделю — онлайн-кинотеатры, хранилища, ненужные тарифы. Особенно если платите, но не пользуетесь.',
+      save: Math.round(subsYearCut * 0.3)
+    });
+  }
+  var cafeY = yearlyOf('cafe');
+  if (cafeY >= 30000){
+    tips.push({
+      icon: '☕',
+      title: 'Кафе и доставка — самая гибкая статья',
+      text: 'На кафе и доставку уходит около ' + fmt(cafeY) + ' в год. Кофе с собой и заказ еды на 1–2 раза меньше в неделю — это примерно четверть расходов этой категории.',
+      save: Math.round(cafeY * 0.25)
+    });
+  }
+  var marketY = yearlyOf('market');
+  if (marketY >= 25000){
+    tips.push({
+      icon: '🛒',
+      title: 'Маркетплейсы любят «добавить в корзину»',
+      text: 'За год на маркетплейсы уходит около ' + fmt(marketY) + '. Введите правило 72 часов: ничего не покупайте сразу, кладите в корзину и возвращайтесь через 3 дня. Так отсеивается около пятой части спонтанных покупок.',
+      save: Math.round(marketY * 0.2)
+    });
+  }
+  var foodY = yearlyOf('food');
+  if (foodY >= 30000){
+    tips.push({
+      icon: '🧺',
+      title: 'Продукты: список и сытый желудок',
+      text: 'На продукты уходит около ' + fmt(foodY) + ' в год. Поход в магазин со списком и сытым сокращает необдуманные покупки примерно на 10–15%. Посмотрите также на бренды — свои марки магазинов часто дешевле.',
+      save: Math.round(foodY * 0.1)
+    });
+  }
+  var funY = yearlyOf('fun');
+  if (funY >= 20000){
+    tips.push({
+      icon: '🎬',
+      title: 'Развлечения: ищите бесплатные альтернативы',
+      text: 'На развлечения уходит около ' + fmt(funY) + ' в год. Частично замените платный досуг бесплатным: выставки по льготным дням, прогулки, домашние киновечера с друзьями.',
+      save: Math.round(funY * 0.2)
+    });
+  }
+  var taxiY = yearlyOf('transport');
+  if (taxiY >= 15000){
+    tips.push({
+      icon: '🚕',
+      title: 'Такси и транспорт',
+      text: 'На транспорт уходит около ' + fmt(taxiY) + ' в год. Часть коротких поездок на такси замените пешком или городским транспортом — экономия до 15% категории, плюс польза для здоровья.',
+      save: Math.round(taxiY * 0.15)
+    });
+  }
+  if (tips.length < 3){
+    tips.push({
+      icon: '📊',
+      title: 'Ведите учёт ещё 2–3 месяца',
+      text: 'Пока данных немного или структура расходов равномерная. Загружайте выписки каждый месяц — приложение будет точнее показывать паттерны и точки экономии.',
+      save: 0
+    });
+  }
+  tips.sort(function(a,b){ return b.save - a.save; });
+  return tips.slice(0, 3);
+}
+
+/* ============================================================
+   Смена категории вручную + запоминание правила
+============================================================ */
+$('tbody').addEventListener('change', function(e){
+  var sel = e.target;
+  if (!sel.classList || !sel.classList.contains('cat-sel')) return;
+  var id = +sel.getAttribute('data-id');
+  var val = sel.value;
+  var idx = -1;
+  for (var i=0;i<state.txns.length;i++){ if (state.txns[i].id === id){ idx = i; break; } }
+  if (idx < 0) return;
+  var t = state.txns[idx];
+  if (t.isIncome) return;
+  var mk = merchantKey(t.desc);
+  var rules = loadRules();
+  if (val === '__auto__'){
+    delete rules[mk];
+    saveRules(rules);
+    state.txns.forEach(function(x){
+      if (!x.isIncome && merchantKey(x.desc) === mk){
+        var c = categorize(x.desc, x.hint);
+        x.category = c.cat; x.catSource = c.source;
+      }
+    });
+  } else {
+    rules[mk] = val;
+    saveRules(rules);
+    state.txns.forEach(function(x){
+      if (!x.isIncome && merchantKey(x.desc) === mk){
+        x.category = val;
+        x.catSource = (x.id === id) ? 'manual' : 'user';
+      }
+    });
+  }
+  renderAll();
+});
+
+/* ============================================================
+   Инициализация: события
+============================================================ */
+var dz = $('dropzone');
+var fileInput = $('fileInput');
+
+['dragover','dragenter'].forEach(function(ev){
+  dz.addEventListener(ev, function(e){ e.preventDefault(); dz.classList.add('drag'); });
+});
+['dragleave','drop'].forEach(function(ev){
+  dz.addEventListener(ev, function(e){ e.preventDefault(); dz.classList.remove('drag'); });
+});
+dz.addEventListener('drop', function(e){
+  var f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+  if (f) loadFile(f);
+});
+dz.addEventListener('click', function(){ fileInput.click(); });
+dz.addEventListener('keydown', function(e){
+  if (e.key === 'Enter' || e.key === ' '){ e.preventDefault(); fileInput.click(); }
+});
+fileInput.addEventListener('change', function(e){
+  var f = e.target.files && e.target.files[0];
+  if (f) loadFile(f);
+  this.value = '';
+});
+
+// Перетаскивание файла в любую часть страницы тоже работает
+window.addEventListener('dragover', function(e){ e.preventDefault(); });
+window.addEventListener('drop', function(e){
+  e.preventDefault();
+  var f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+  if (f) loadFile(f);
+});
+
+$('sampleBtn').addEventListener('click', function(){
+  var list = genSampleData();
+  applyTransactions(list, 'Демо-выписка СберБанк Онлайн (3 месяца)');
+});
+$('resetBtn').addEventListener('click', function(){
+  state.txns = [];
+  state.selectedMonth = null;
+  state.search = '';
+  $('app').classList.add('hidden');
+  $('hero').classList.remove('hidden');
+  $('search').value = '';
+  showStatus('');
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+});
+$('search').addEventListener('input', function(e){
+  state.search = e.target.value;
+  renderTable();
+});
+
+/* Появление карточек при скролле */
+var observer = new IntersectionObserver(function(entries){
+  entries.forEach(function(en){
+    if (en.isIntersecting){ en.target.classList.add('reveal'); observer.unobserve(en.target); }
+  });
+}, { threshold: 0.08 });
+function revealCards(){
+  var cards = document.querySelectorAll('.card');
+  cards.forEach(function(c){ if (!c.classList.contains('reveal')) observer.observe(c); });
+}
+
+/* Проверка загрузки библиотек при старте */
+(function(){
+  if (typeof Chart === 'undefined' || typeof XLSX === 'undefined' || typeof pdfjsLib === 'undefined'){
+    var missing = [];
+    if (typeof Chart === 'undefined') missing.push('графиков');
+    if (typeof XLSX === 'undefined') missing.push('Excel');
+    if (typeof pdfjsLib === 'undefined') missing.push('PDF');
+    showStatus('⚠ Не удалось загрузить библиотеки (' + missing.join(', ') + '). Проверьте подключение к интернету и обновите страницу — сами данные всё равно останутся на вашем устройстве.', true);
+  }
+})();
+</script>
+</body>
+</html>

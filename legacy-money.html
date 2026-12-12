@@ -1,0 +1,1054 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Куда уходят деньги</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  :root {
+    --bg: #0f1115; --card: #181b22; --card-2: #1f232c; --border: #2a2f3a;
+    --text: #e8eaf0; --muted: #8b92a3; --accent: #7c5cff; --accent-2: #22d3ee;
+    --green: #34d399; --red: #f87171; --yellow: #fbbf24;
+  }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    background: radial-gradient(1200px 600px at 10% -10%, #1a1440 0%, transparent 60%),
+                radial-gradient(1000px 500px at 100% 0%, #0a3a4a 0%, transparent 60%), var(--bg);
+    color: var(--text); min-height: 100vh; padding: 24px; line-height: 1.5;
+  }
+  .container { max-width: 1280px; margin: 0 auto; }
+  header { display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 16px; margin-bottom: 24px; }
+  h1 { font-size: 32px; font-weight: 700; letter-spacing: -0.02em;
+       background: linear-gradient(135deg, #fff 0%, #a78bfa 100%);
+       -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .subtitle { color: var(--muted); font-size: 14px; margin-top: 4px; }
+  .privacy-badge { display: inline-flex; align-items: center; gap: 8px;
+    background: rgba(52, 211, 153, 0.1); border: 1px solid rgba(52, 211, 153, 0.3);
+    color: var(--green); padding: 6px 12px; border-radius: 999px; font-size: 13px; }
+  .privacy-badge::before { content: "🔒"; }
+  .dropzone { background: linear-gradient(135deg, rgba(124, 92, 255, 0.08), rgba(34, 211, 238, 0.05));
+    border: 2px dashed rgba(124, 92, 255, 0.4); border-radius: 20px; padding: 48px 24px;
+    text-align: center; transition: all 0.3s ease; cursor: pointer; }
+  .dropzone:hover, .dropzone.dragover { border-color: var(--accent);
+    background: linear-gradient(135deg, rgba(124, 92, 255, 0.15), rgba(34, 211, 238, 0.1)); transform: translateY(-2px); }
+  .dropzone-icon { font-size: 48px; margin-bottom: 12px; }
+  .dropzone-title { font-size: 18px; font-weight: 600; margin-bottom: 6px; }
+  .dropzone-hint { color: var(--muted); font-size: 14px; }
+  .actions { display: flex; gap: 12px; margin-top: 20px; justify-content: center; flex-wrap: wrap; }
+  button { background: var(--accent); color: white; border: none; padding: 12px 24px;
+    border-radius: 12px; font-size: 14px; font-weight: 600; cursor: pointer;
+    transition: all 0.2s ease; font-family: inherit; }
+  button:hover { transform: translateY(-1px); box-shadow: 0 8px 20px rgba(124, 92, 255, 0.3); }
+  button.secondary { background: var(--card-2); border: 1px solid var(--border); }
+  button.secondary:hover { background: var(--border); box-shadow: none; }
+  button.danger { background: transparent; border: 1px solid var(--border); color: var(--muted); font-size: 12px; padding: 6px 12px; }
+  .dashboard { display: none; margin-top: 28px; }
+  .dashboard.active { display: block; animation: fadeIn 0.5s ease; }
+  @keyframes fadeIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+  .stats-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 16px; margin-bottom: 24px; }
+  .stat-card { background: var(--card); border: 1px solid var(--border); border-radius: 16px; padding: 20px; transition: transform 0.2s; }
+  .stat-card:hover { transform: translateY(-2px); }
+  .stat-label { color: var(--muted); font-size: 13px; margin-bottom: 8px; }
+  .stat-value { font-size: 26px; font-weight: 700; letter-spacing: -0.02em; }
+  .stat-delta { font-size: 12px; margin-top: 6px; }
+  .charts-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-bottom: 24px; }
+  @media (max-width: 900px) { .charts-grid { grid-template-columns: 1fr; } }
+  .card { background: var(--card); border: 1px solid var(--border); border-radius: 16px; padding: 20px; }
+  .card h2 { font-size: 16px; font-weight: 600; margin-bottom: 16px; }
+  .card-subtitle { color: var(--muted); font-size: 12px; font-weight: 400; margin-left: 8px; }
+  .chart-wrap { position: relative; height: 320px; }
+  .month-selector { display: flex; gap: 8px; margin-bottom: 16px; flex-wrap: wrap; }
+  .month-btn { background: var(--card-2); border: 1px solid var(--border); color: var(--text);
+    padding: 6px 14px; border-radius: 999px; font-size: 13px; cursor: pointer; transition: all 0.2s; }
+  .month-btn:hover { border-color: var(--accent); }
+  .month-btn.active { background: var(--accent); border-color: var(--accent); }
+  table { width: 100%; border-collapse: collapse; font-size: 14px; }
+  th { text-align: left; padding: 10px 12px; color: var(--muted); font-weight: 500;
+       font-size: 12px; text-transform: uppercase; letter-spacing: 0.05em; border-bottom: 1px solid var(--border); }
+  td { padding: 10px 12px; border-bottom: 1px solid rgba(255,255,255,0.04); }
+  tr:hover td { background: rgba(255,255,255,0.02); }
+  .amount { font-weight: 600; font-variant-numeric: tabular-nums; }
+  .amount.negative { color: var(--red); }
+  .amount.positive { color: var(--green); }
+  select { background: var(--card-2); color: var(--text); border: 1px solid var(--border);
+    padding: 4px 8px; border-radius: 8px; font-size: 12px; font-family: inherit; cursor: pointer; }
+  .subscriptions-list { display: flex; flex-direction: column; gap: 10px; }
+  .sub-item { display: flex; justify-content: space-between; align-items: center;
+    padding: 12px 14px; background: var(--card-2); border-radius: 10px; }
+  .sub-name { font-weight: 500; }
+  .sub-meta { color: var(--muted); font-size: 12px; margin-top: 2px; }
+  .sub-amount { font-weight: 600; color: var(--yellow); }
+  .insights { background: linear-gradient(135deg, rgba(124, 92, 255, 0.12), rgba(34, 211, 238, 0.08));
+    border: 1px solid rgba(124, 92, 255, 0.3); border-radius: 16px; padding: 24px; }
+  .insights h2 { font-size: 20px; margin-bottom: 16px; }
+  .insight-item { display: flex; gap: 14px; padding: 14px 0; border-bottom: 1px solid rgba(255,255,255,0.08); }
+  .insight-item:last-child { border-bottom: none; }
+  .insight-num { flex-shrink: 0; width: 32px; height: 32px; border-radius: 50%;
+    background: var(--accent); display: flex; align-items: center; justify-content: center;
+    font-weight: 700; font-size: 14px; }
+  .insight-text { flex: 1; }
+  .insight-title { font-weight: 600; margin-bottom: 4px; }
+  .insight-desc { color: var(--muted); font-size: 14px; }
+  .insight-saving { color: var(--green); font-weight: 600; margin-top: 6px; font-size: 13px; }
+  .loader { display: none; text-align: center; padding: 20px; color: var(--muted); }
+  .loader.active { display: block; }
+  .spinner { display: inline-block; width: 24px; height: 24px; border: 3px solid var(--border);
+    border-top-color: var(--accent); border-radius: 50%; animation: spin 0.8s linear infinite;
+    vertical-align: middle; margin-right: 10px; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .table-scroll { max-height: 400px; overflow-y: auto; }
+  .table-scroll::-webkit-scrollbar { width: 8px; }
+  .table-scroll::-webkit-scrollbar-track { background: var(--card-2); }
+  .table-scroll::-webkit-scrollbar-thumb { background: var(--border); border-radius: 4px; }
+  .top-places { display: flex; flex-direction: column; gap: 8px; }
+  .place-item { display: grid; grid-template-columns: 1fr auto auto; gap: 12px; align-items: center;
+    padding: 10px 12px; background: var(--card-2); border-radius: 10px; }
+  .place-name { font-weight: 500; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .place-count { color: var(--muted); font-size: 12px; }
+  .place-amount { font-weight: 600; color: var(--red); font-size: 14px; }
+  .place-bar { grid-column: 1 / -1; height: 4px; background: var(--border); border-radius: 2px; overflow: hidden; margin-top: 4px; }
+  .place-bar-fill { height: 100%; background: linear-gradient(90deg, var(--accent), var(--accent-2)); border-radius: 2px; transition: width 1s ease; }
+  .footer { text-align: center; color: var(--muted); font-size: 12px; margin-top: 40px; padding: 20px; }
+  .debug-box { margin-top: 16px; background: var(--card-2); border: 1px solid var(--border);
+    border-radius: 10px; padding: 14px; font-family: monospace; font-size: 11px;
+    color: var(--muted); max-height: 200px; overflow-y: auto; white-space: pre-wrap; word-break: break-all; }
+  .debug-toggle { margin-top: 10px; font-size: 12px; color: var(--muted); cursor: pointer; text-decoration: underline; }
+  .warning { background: rgba(251, 191, 36, 0.1); border: 1px solid rgba(251, 191, 36, 0.3);
+    color: var(--yellow); padding: 12px 16px; border-radius: 10px; margin-bottom: 16px; font-size: 14px; }
+  .manual-setup { background: var(--card); border: 1px solid var(--border); border-radius: 16px; padding: 20px; margin-top: 16px; }
+  .manual-setup h3 { font-size: 16px; margin-bottom: 12px; }
+  .manual-row { display: flex; gap: 10px; align-items: center; margin-bottom: 10px; flex-wrap: wrap; }
+  .manual-row label { color: var(--muted); font-size: 13px; min-width: 120px; }
+</style>
+</head>
+<body>
+<div class="container">
+  <header>
+    <div>
+      <h1>💸 Куда уходят деньги</h1>
+      <div class="subtitle">Загрузите выписку — получите полную картину ваших трат</div>
+    </div>
+    <div class="privacy-badge">Все данные остаются в вашем браузере</div>
+  </header>
+
+  <div class="dropzone" id="dropzone">
+    <div class="dropzone-icon">📄</div>
+    <div class="dropzone-title">Перетащите файл выписки сюда</div>
+    <div class="dropzone-hint">Поддерживаются PDF и Excel (.xlsx, .xls, .csv) · Сбербанк, Тинькофф, Альфа и др.</div>
+    <input type="file" id="fileInput" accept=".pdf,.xlsx,.xls,.csv,.txt" style="display:none">
+    <div class="actions">
+      <button onclick="document.getElementById('fileInput').click()">Выбрать файл</button>
+      <button class="secondary" onclick="loadDemo()">✨ Посмотреть на примере</button>
+    </div>
+  </div>
+
+  <div class="loader" id="loader">
+    <span class="spinner"></span>
+    <span id="loaderText">Анализируем файл...</span>
+  </div>
+
+  <div id="parseError" style="display:none"></div>
+
+  <div class="dashboard" id="dashboard">
+    <div class="month-selector" id="monthSelector"></div>
+    <div class="stats-grid" id="statsGrid"></div>
+    <div class="charts-grid">
+      <div class="card"><h2>Категории трат</h2><div class="chart-wrap"><canvas id="pieChart"></canvas></div></div>
+      <div class="card"><h2>Траты по дням</h2><div class="chart-wrap"><canvas id="lineChart"></canvas></div></div>
+    </div>
+    <div class="charts-grid">
+      <div class="card"><h2>Топ-10 мест <span class="card-subtitle">куда ушло больше всего</span></h2><div class="top-places" id="topPlaces"></div></div>
+      <div class="card"><h2>🔁 Подписки и регулярные списания</h2><div id="subscriptionsBlock"></div></div>
+    </div>
+    <div class="card" style="margin-bottom: 24px;">
+      <h2>📊 Сравнение месяцев</h2><div class="chart-wrap"><canvas id="compareChart"></canvas></div>
+    </div>
+    <div class="card" style="margin-bottom: 24px;">
+      <h2>Все операции <span class="card-subtitle">нажмите на категорию, чтобы изменить</span></h2>
+      <div class="table-scroll">
+        <table id="txTable">
+          <thead><tr><th>Дата</th><th>Описание</th><th>Категория</th><th style="text-align:right">Сумма</th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </div>
+    <div class="insights" id="insights"></div>
+  </div>
+
+  <div class="footer">Приложение работает полностью локально. Файлы не загружаются на сервер.</div>
+</div>
+
+<script>
+pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+
+const CATEGORIES = [
+  { id: 'groceries', name: 'Продукты', color: '#34d399', keywords: ['пятерочка','пятёрочка','магнит','перекресток','перекрёсток','ашан','лента','дикси','вкусвилл','окей','метро','спар','глобус','фреш','продукты','продукт','магазин','супермаркет','лавка','самокат','укроп','чипполино','монетка','командор','холидей','мария-ра','анкор','красное&белое','красное и белое','бристоль','семья','верный','чижик','mybox','мираль','окейkey','да!','получи','да!магазин','куб','хлеб'] },
+  { id: 'cafe', name: 'Кафе и доставка', color: '#fbbf24', keywords: ['кафе','ресторан','кофе','coffee','суши','пицца','burger','бургер','kfc','mcdonalds','мак','вкусно и точка','яндекс еда','delivery','самокат','додо','теремок','шоколадница','кофемания','starbucks','илли','тануки','суши весла','япоша','лофт','бар','паб','гриль','shawarma','шаурма','чебурек','чайхана','восток','пекарня','булочная','фло','cofix','кофикс','skyeng','edadeal','rabona'] },
+  { id: 'transport', name: 'Транспорт', color: '#60a5fa', keywords: ['такси','яндекс такси','uber','ситимобил','метро','транспорт','заправка','бензин','азс','лукойл','роснефть','газпромнефть','bp','shell','таиф-нк','нефть','парковка','штраф','гибдд','эвакуатор','каршеринг','делимобиль','белка','ситидрайв','яндекс драйв','тройка','подорожник','москвентранс'] },
+  { id: 'subscriptions', name: 'Подписки', color: '#a78bfa', keywords: ['подписка','subscription','spotify','netflix','youtube','apple','icloud','yandex plus','яндекс плюс','окко','ivi','кинопоиск','wink','more.tv','тинькофф подписка','сберпрайм','sberprime','мтс музыка','zvuk','звук','литрес','mybook','adobe','figma','notion','dropbox','onedrive','google one','youtube premium'] },
+  { id: 'marketplaces', name: 'Маркетплейсы', color: '#f472b6', keywords: ['ozon','озон','wildberries','вайлдберриз','wb','ali','али','aliexpress','яндекс маркет','я.маркет','мегамаркет','сбермегамаркет','lamoda','ламода','sportmaster','спортмастер','днс','ситилинк','мвидео','эльдорадо','техпорт'] },
+  { id: 'housing', name: 'Жилье', color: '#fb923c', keywords: ['аренда','жкх','коммуна','коммунал','rent','квартира','ипотека','ремонт','строй','ikea','икеа','леруа','leroy','petrovich','петрович','электричеств','водоканал','газ','отопление','тсж','домофон','интернет','ростелеком','мтс','билайн','теле2','мегафон','yota','сбербанк страхование','страхование'] },
+  { id: 'health', name: 'Здоровье', color: '#f87171', keywords: ['аптека','больница','поликлиника','врач','медицина','стоматолог','стоматология','клиника','лаборатория','инвитро','гемотест','медси','он клиник','чудо доктор','здоровье','массаж','физиотерапевт','психолог','психотерапевт','спорт','фитнес','world class','физкульт','горздрав','планета здоровья','ригла','36,6','неофарм'] },
+  { id: 'entertainment', name: 'Развлечения', color: '#22d3ee', keywords: ['кино','театр','концерт','музей','выставка','steam','playstation','xbox','nintendo','epic games','кинотеатр','караоке','боулинг','квест','парк аттракционов','цирк','аквапарк','билет','ticketland','kassir','кассир','афиша','караоке'] },
+  { id: 'transfers', name: 'Переводы', color: '#94a3b8', keywords: ['перевод','sbp','сбп','перевод по номеру','card-to-card','перевод на карту','перевод средств','зачисление','возврат','кэшбэк','кешбэк','поступление','пополнение','сбербанк','тинькофф'] }
+];
+
+let allTransactions = [];
+let customRules = JSON.parse(localStorage.getItem('moneyRules') || '{}');
+let currentMonth = 'all';
+let charts = {};
+
+// ============ PDF PARSING (с учётом координат) ============
+async function parseFile(file) {
+  const name = file.name.toLowerCase();
+  if (name.endsWith('.pdf')) return await parsePDF(file);
+  if (name.endsWith('.xlsx') || name.endsWith('.xls') || name.endsWith('.csv')) return await parseExcel(file);
+  if (name.endsWith('.txt')) return parseText(await file.text());
+  throw new Error('Неподдерживаемый формат');
+}
+
+async function parsePDF(file) {
+  const buf = await file.arrayBuffer();
+  const pdf = await pdfjsLib.getDocument({ data: buf }).promise;
+  const allItems = [];
+  for (let i = 1; i <= pdf.numPages; i++) {
+    const page = await pdf.getPage(i);
+    const content = await page.getTextContent({ includeMarkedContent: true });
+    for (const it of content.items) {
+      if (it.str && it.str.trim()) {
+        allItems.push({
+          str: it.str,
+          x: it.transform ? it.transform[4] : 0,
+          y: it.transform ? it.transform[5] : 0,
+          w: it.width || 0
+        });
+      }
+    }
+  }
+
+  // Группируем элементы в строки по Y-координате
+  const lines = groupIntoLines(allItems);
+  const lineTexts = lines.map(l => l.text);
+
+  // Пробуем разные стратегии парсинга
+  let txs = [];
+  txs = parseSberStatement(lineTexts);
+  if (txs.length < 3) txs = parseGenericTable(lines);
+  if (txs.length < 3) txs = parseMobileStatement(lineTexts);
+  if (txs.length < 3) txs = parseText(lineTexts.join('\n'));
+
+  return { transactions: txs, rawText: lineTexts.slice(0, 50).join('\n'), linesCount: lines.length };
+}
+
+function groupIntoLines(items) {
+  if (!items.length) return [];
+  const sorted = [...items].sort((a, b) => b.y - a.y || a.x - b.x);
+  const lines = [];
+  let currentLine = [];
+  let currentY = null;
+  const threshold = 4;
+
+  for (const item of sorted) {
+    if (currentY === null || Math.abs(item.y - currentY) > threshold) {
+      if (currentLine.length) {
+        currentLine.sort((a, b) => a.x - b.x);
+        // Добавляем пробелы между элементами, если они не вплотную
+        let text = '';
+        let lastEnd = -Infinity;
+        for (const it of currentLine) {
+          if (text && it.x - lastEnd > 2) text += ' ';
+          text += it.str;
+          lastEnd = it.x + (it.w || it.str.length * 4);
+        }
+        lines.push({ y: currentY, text: text.trim() });
+      }
+      currentLine = [item];
+      currentY = item.y;
+    } else {
+      currentLine.push(item);
+    }
+  }
+  if (currentLine.length) {
+    currentLine.sort((a, b) => a.x - b.x);
+    let text = '';
+    let lastEnd = -Infinity;
+    for (const it of currentLine) {
+      if (text && it.x - lastEnd > 2) text += ' ';
+      text += it.str;
+      lastEnd = it.x + (it.w || it.str.length * 4);
+    }
+    lines.push({ y: currentY, text: text.trim() });
+  }
+  return lines.sort((a, b) => b.y - a.y);
+}
+
+// Парсер классической банковской выписки (Сбер, Альфа и т.п.)
+function parseSberStatement(lineTexts) {
+  const txs = [];
+  const dateRe = /(\d{2}[.\/-]\d{2}[.\/-]\d{2,4})/;
+  // MCC-код — 4 цифры, часто в конце строки или после описания
+  const mccRe = /\b(\d{4})\b/;
+
+  for (const line of lineTexts) {
+    const dm = line.match(dateRe);
+    if (!dm) continue;
+    const dateStr = dm[1];
+    let rest = line.slice(dm.index + dm[0].length);
+
+    // Извлекаем ВСЕ числа из остатка
+    const numRe = /(-?\d{1,3}(?:[ \u00A0]\d{3})*(?:[.,]\d{1,2})?)/g;
+    const nums = [];
+    let m;
+    while ((m = numRe.exec(rest)) !== null) {
+      const clean = m[1].replace(/[ \u00A0]/g, '').replace(',', '.');
+      const val = parseFloat(clean);
+      if (!isNaN(val) && val !== 0) {
+        nums.push({ val, str: m[0], idx: m.index, len: m[0].length });
+      }
+    }
+    if (!nums.length) continue;
+
+    // Фильтруем MCC-коды: 4-значные целые числа без копеек
+    // MCC обычно идёт после описания магазина
+    const filteredNums = nums.filter(n => {
+      const digitsOnly = n.str.replace(/[- \u00A0.,]/g, '');
+      // Это MCC, если ровно 4 цифры и нет дробной части
+      if (/^\d{4}$/.test(digitsOnly) && !/[.,]/.test(n.str)) {
+        // Но если число > 9000 и похоже на сумму (например, 9500.00) — не MCC
+        return false;
+      }
+      return true;
+    });
+
+    if (!filteredNums.length) continue;
+
+    // Выбираем сумму: ищем число с дробной частью (копейки) или самое большое по модулю
+    let amountNum = null;
+    // Приоритет 1: число с копейками (,XX)
+    for (const n of filteredNums) {
+      if (/[.,]\d{1,2}$/.test(n.str)) {
+        if (!amountNum || Math.abs(n.val) > Math.abs(amountNum.val)) amountNum = n;
+      }
+    }
+    // Приоритет 2: число с разделителем тысяч (1 234)
+    if (!amountNum) {
+      for (const n of filteredNums) {
+        if (/[ \u00A0]\d{3}/.test(n.str)) {
+          if (!amountNum || Math.abs(n.val) > Math.abs(amountNum.val)) amountNum = n;
+        }
+      }
+    }
+    // Приоритет 3: самое большое по модулю
+    if (!amountNum) {
+      amountNum = filteredNums.reduce((a, b) => Math.abs(b.val) > Math.abs(a.val) ? b : a);
+    }
+
+    // Описание — всё, кроме даты и суммы
+    let desc = rest;
+    desc = desc.substring(0, amountNum.idx) + ' ' + desc.substring(amountNum.idx + amountNum.len);
+    desc = desc.replace(/\s+/g, ' ').trim();
+    // Убираем MCC в конце
+    desc = desc.replace(/\s+\d{4}\s*$/, '').trim();
+    // Убираем "RUSSIA", "MOSCOW" и подобные
+    desc = desc.replace(/\b(RUSSIA|MOSCOW|MOSKWA|ST PETERSBURG|RUS)\b/gi, '').trim();
+
+    const tx = extractTx(dateStr, amountNum.val, desc);
+    if (tx) txs.push(tx);
+  }
+  return txs;
+}
+
+// Парсер мобильной выписки (СберБанк Онлайн) — формат "дата \n название \n сумма"
+function parseMobileStatement(lineTexts) {
+  const txs = [];
+  const dateRe = /^(\d{1,2}\s+\w+\s+\d{2,4})$/i; // "01 дек 2026"
+  const dateRe2 = /^(\d{2}[.\/-]\d{2}[.\/-]\d{2,4})$/; // "01.12.2026"
+  const amountRe = /^([+-]?\d{1,3}(?:[ \u00A0]\d{3})*(?:[.,]\d{1,2})?)\s*₽?$/;
+  const dateRe3 = /(\d{2}[.\/-]\d{2}[.\/-]\d{2,4})\s+(\d{2}:\d{2})/; // "01.12.2026 14:30"
+
+  for (let i = 0; i < lineTexts.length; i++) {
+    const line = lineTexts[i].trim();
+    let dateStr = null;
+    let m = line.match(dateRe2);
+    if (m) dateStr = m[1];
+    else {
+      m = line.match(dateRe);
+      if (m) dateStr = m[1];
+    }
+    if (!dateStr) {
+      m = line.match(dateRe3);
+      if (m) dateStr = m[1];
+    }
+    if (!dateStr) continue;
+
+    // Ищем сумму в следующих 3 строках
+    for (let j = i + 1; j < Math.min(i + 4, lineTexts.length); j++) {
+      const am = lineTexts[j].match(amountRe);
+      if (am) {
+        const amount = parseFloat(am[1].replace(/[ \u00A0]/g, '').replace(',', '.'));
+        // Описание — строка между датой и суммой
+        let desc = '';
+        for (let k = i + 1; k < j; k++) {
+          const l = lineTexts[k].trim();
+          if (l && !amountRe.test(l)) desc += (desc ? ' ' : '') + l;
+        }
+        if (!desc) desc = 'Операция';
+        const tx = extractTx(dateStr, amount, desc);
+        if (tx) { txs.push(tx); break; }
+      }
+    }
+  }
+  return txs;
+}
+
+// Универсальный парсер для строк, сгруппированных по координатам
+function parseGenericTable(lines) {
+  const txs = [];
+  const dateRe = /(\d{2}[.\/-]\d{2}[.\/-]\d{2,4})/;
+
+  for (const line of lines) {
+    const dm = line.text.match(dateRe);
+    if (!dm) continue;
+    const dateStr = dm[1];
+    let rest = line.text.slice(dm.index + dm[0].length);
+
+    // Ищем сумму — число с копейками или большое число
+    const numRe = /(-?\d{1,3}(?:[ \u00A0]\d{3})*(?:[.,]\d{1,2})?)/g;
+    const nums = [];
+    let m;
+    while ((m = numRe.exec(rest)) !== null) {
+      const clean = m[1].replace(/[ \u00A0]/g, '').replace(',', '.');
+      const val = parseFloat(clean);
+      if (!isNaN(val) && val !== 0) {
+        const digitsOnly = m[1].replace(/[- \u00A0.,]/g, '');
+        if (/^\d{4}$/.test(digitsOnly) && !/[.,]/.test(m[1])) continue; // skip MCC
+        nums.push({ val, str: m[0], idx: m.index, len: m[0].length });
+      }
+    }
+    if (!nums.length) continue;
+
+    // Выбираем сумму по приоритету
+    let amountNum = null;
+    for (const n of nums) if (/[.,]\d{1,2}$/.test(n.str)) {
+      if (!amountNum || Math.abs(n.val) > Math.abs(amountNum.val)) amountNum = n;
+    }
+    if (!amountNum) {
+      amountNum = nums.reduce((a, b) => Math.abs(b.val) > Math.abs(a.val) ? b : a);
+    }
+
+    let desc = rest.substring(0, amountNum.idx) + ' ' + rest.substring(amountNum.idx + amountNum.len);
+    desc = desc.replace(/\s+/g, ' ').replace(/\s*\d{4}\s*$/, '').trim();
+
+    const tx = extractTx(dateStr, amountNum.val, desc);
+    if (tx) txs.push(tx);
+  }
+  return txs;
+}
+
+// ============ EXCEL / CSV ============
+async function parseExcel(file) {
+  const buf = await file.arrayBuffer();
+  const wb = XLSX.read(buf, { type: 'array', cellDates: true });
+  const sheet = wb.Sheets[wb.SheetNames[0]];
+  const rows = XLSX.utils.sheet_to_json(sheet, { header: 1, raw: false, dateNF: 'dd.mm.yyyy' });
+  return parseRows(rows);
+}
+
+function parseRows(rows) {
+  let headerIdx = -1, dateCol = -1, amountCol = -1, descCol = -1;
+  for (let i = 0; i < Math.min(rows.length, 10); i++) {
+    const row = rows[i];
+    if (!row) continue;
+    const strRow = row.map(c => String(c || '').toLowerCase());
+    const dIdx = strRow.findIndex(c => /дата|date|дата операции/.test(c));
+    const aIdx = strRow.findIndex(c => /сумма|amount|расход|дебет|debit/.test(c));
+    const descIdx = strRow.findIndex(c => /описан|description|место|назначение|контрагент|получатель|операция/.test(c));
+    if (dIdx >= 0 || aIdx >= 0 || descIdx >= 0) {
+      headerIdx = i; dateCol = dIdx; amountCol = aIdx; descCol = descIdx; break;
+    }
+  }
+
+  if (headerIdx < 0) {
+    for (let i = 0; i < Math.min(rows.length, 15); i++) {
+      const row = rows[i];
+      if (!row || row.length < 2) continue;
+      for (let j = 0; j < row.length; j++) {
+        const v = String(row[j] || '');
+        if (/^\d{2}[.\/-]\d{2}[.\/-]\d{2,4}/.test(v) && dateCol < 0) dateCol = j;
+        if (/[а-яa-z]{3,}/i.test(v) && v.length > 5 && descCol < 0) descCol = j;
+      }
+      if (dateCol >= 0) { headerIdx = i; break; }
+    }
+  }
+
+  if (amountCol < 0 && headerIdx >= 0) {
+    const startRow = headerIdx + 1;
+    const colScores = {};
+    for (let i = startRow; i < Math.min(rows.length, startRow + 30); i++) {
+      const row = rows[i];
+      if (!row) continue;
+      for (let j = 0; j < row.length; j++) {
+        if (j === dateCol || j === descCol) continue;
+        const v = String(row[j] || '').replace(/\s/g, '').replace(',', '.');
+        if (/^-?\d+(\.\d{1,2})?$/.test(v)) colScores[j] = (colScores[j] || 0) + 1;
+      }
+    }
+    let best = -1, bestScore = 0;
+    for (const k in colScores) if (colScores[k] > bestScore) { bestScore = colScores[k]; best = parseInt(k); }
+    amountCol = best;
+  }
+
+  if (descCol < 0 && headerIdx >= 0) {
+    for (let j = 0; j < (rows[headerIdx] || []).length; j++) {
+      if (j !== dateCol && j !== amountCol) { descCol = j; break; }
+    }
+  }
+
+  if (dateCol < 0 || amountCol < 0) throw new Error('Не удалось найти колонки с датой и суммой');
+
+  const transactions = [];
+  const startRow = headerIdx >= 0 ? headerIdx + 1 : 0;
+  for (let i = startRow; i < rows.length; i++) {
+    const row = rows[i];
+    if (!row) continue;
+    const tx = extractTx(row[dateCol], row[amountCol], row[descCol]);
+    if (tx) transactions.push(tx);
+  }
+  return transactions;
+}
+
+function parseText(text) {
+  const lines = text.split(/\n+/).map(l => l.trim()).filter(Boolean);
+  const txs = [];
+  const dateRe = /(\d{2}[.\/-]\d{2}[.\/-]\d{2,4})/;
+  const amountRe = /(-?\d{1,3}(?:[ \u00A0]\d{3})*(?:[.,]\d{1,2})?)\s*(?:₽|руб|RUB|р\.?)?/g;
+
+  for (const line of lines) {
+    const dm = line.match(dateRe);
+    if (!dm) continue;
+    const dateStr = dm[1].replace(/\//g, '.').replace(/-/g, '.');
+    const rest = line.replace(dm[0], '');
+    let amount = null, amountMatch = null;
+    const matches = [...rest.matchAll(amountRe)];
+    for (const m of matches) {
+      const v = parseFloat(m[1].replace(/[ \u00A0]/g, '').replace(',', '.'));
+      if (!isNaN(v) && Math.abs(v) > 0) {
+        const digitsOnly = m[1].replace(/[ \u00A0.,-]/g, '');
+        if (/^\d{4}$/.test(digitsOnly) && !/[.,]/.test(m[1])) continue;
+        if (amount === null || Math.abs(v) > Math.abs(amount)) { amount = v; amountMatch = m; }
+      }
+    }
+    if (amount === null) continue;
+    let desc = rest;
+    if (amountMatch) desc = desc.replace(amountMatch[0], '');
+    desc = desc.replace(/\s+/g, ' ').trim();
+    const tx = extractTx(dateStr, amount, desc);
+    if (tx) txs.push(tx);
+  }
+  return txs;
+}
+
+function parseDate(v) {
+  if (v instanceof Date) return v;
+  const s = String(v).trim();
+  let m = s.match(/^(\d{1,2})[.\/-](\d{1,2})[.\/-](\d{2,4})/);
+  if (m) {
+    let y = parseInt(m[3]); if (y < 100) y += 2000;
+    return new Date(y, parseInt(m[2]) - 1, parseInt(m[1]));
+  }
+  // "01 дек 2026" / "1 dec 2026"
+  const months = { 'янв':0,'фев':1,'мар':2,'апр':3,'мая':4,'июн':5,'июл':6,'авг':7,'сен':8,'окт':9,'ноя':10,'дек':11,
+                   'jan':0,'feb':1,'mar':2,'apr':3,'may':4,'jun':5,'jul':6,'aug':7,'sep':8,'oct':9,'nov':10,'dec':11 };
+  m = s.match(/^(\d{1,2})\s+([а-яa-z]+)\s+(\d{2,4})/i);
+  if (m) {
+    const mo = months[m[2].toLowerCase().slice(0, 3)];
+    if (mo !== undefined) {
+      let y = parseInt(m[3]); if (y < 100) y += 2000;
+      return new Date(y, mo, parseInt(m[1]));
+    }
+  }
+  m = s.match(/^(\d{4})[.\/-](\d{2})[.\/-](\d{2})/);
+  if (m) return new Date(parseInt(m[1]), parseInt(m[2]) - 1, parseInt(m[3]));
+  const d = new Date(s);
+  return isNaN(d) ? null : d;
+}
+
+function extractTx(dateVal, amountVal, descVal) {
+  const date = parseDate(dateVal);
+  if (!date) return null;
+  const amount = parseFloat(String(amountVal).replace(/\s/g, '').replace(',', '.'));
+  if (isNaN(amount) || amount === 0) return null;
+  const desc = String(descVal || '').trim() || 'Операция';
+  return { date, amount, desc, id: Math.random().toString(36).slice(2) };
+}
+
+function categorize(desc) {
+  const d = desc.toLowerCase();
+  for (const key in customRules) if (d.includes(key.toLowerCase())) return customRules[key];
+  for (const cat of CATEGORIES) for (const kw of cat.keywords) if (d.includes(kw)) return cat.id;
+  return 'other';
+}
+
+function getCategoryInfo(id) {
+  return CATEGORIES.find(c => c.id === id) || { id: 'other', name: 'Прочее', color: '#6b7280' };
+}
+
+function generateDemo() {
+  const txs = [];
+  const now = new Date(2026, 11, 8);
+  const places = {
+    groceries: [['Пятёрочка', -450], ['Магнит', -780], ['Перекрёсток', -1250], ['ВкусВилл', -890], ['Лента', -2300], ['Дикси', -560], ['Красное&Белое', -1100], ['Самокат', -670]],
+    cafe: [['Habeeb Coffee', -390], ['Яндекс Еда', -1450], ['Шоколадница', -890], ['Додо Пицца', -1290], ['Вкусно и точки', -540], ['Теремок', -420], ['Tanuki', -1890]],
+    transport: [['Яндекс Такси', -450], ['Метро', -46], ['АЗС Лукойл', -2800], ['Каршеринг Делимобиль', -380], ['Парковка Москвы', -300]],
+    subscriptions: [['Яндекс Плюс', -299], ['YouTube Premium', -399], ['Apple iCloud 200GB', -149], ['Кинопоиск', -399], ['Spotify', -299], ['Литрес', -399]],
+    marketplaces: [['Ozon', -2490], ['Wildberries', -1890], ['Яндекс Маркет', -3200], ['AliExpress', -1450]],
+    housing: [['Аренда квартиры', -45000], ['ЖКХ', -6800], ['МТС Интернет', -600], ['Ростелеком', -890]],
+    health: [['Аптека Горздрав', -780], ['Инвитро анализы', -3400], ['Стоматология', -8900]],
+    entertainment: [['Кино Октябрь', -890], ['Steam', -1999], ['Театр им. Вахтангова', -3500], ['Аквапарк', -1800]],
+    transfers: [['Перевод SBP Анна К.', -5000], ['Перевод SBP Иван П.', -3000], ['Возврат Ozon', 1290]],
+    other: [['Zara', -3990], ['H&M', -2490], ['IKEA', -5600]]
+  };
+
+  for (let monthOffset = 0; monthOffset < 3; monthOffset++) {
+    const monthDate = new Date(now.getFullYear(), now.getMonth() - monthOffset, 1);
+    const daysInMonth = new Date(monthDate.getFullYear(), monthDate.getMonth() + 1, 0).getDate();
+    for (const [name, amount] of [['Яндекс Плюс', -299], ['YouTube Premium', -399], ['Apple iCloud 200GB', -149], ['Кинопоиск', -399]]) {
+      const day = 5 + Math.floor(Math.random() * 5);
+      const d = new Date(monthDate.getFullYear(), monthDate.getMonth(), day);
+      if (d <= now) txs.push({ date: d, amount, desc: name, id: Math.random().toString(36).slice(2) });
+    }
+    const d1 = new Date(monthDate.getFullYear(), monthDate.getMonth(), 3);
+    if (d1 <= now) txs.push({ date: d1, amount: -45000, desc: 'Аренда квартиры', id: Math.random().toString(36).slice(2) });
+    const d1b = new Date(monthDate.getFullYear(), monthDate.getMonth(), 10);
+    if (d1b <= now) txs.push({ date: d1b, amount: -6800, desc: 'ЖКХ', id: Math.random().toString(36).slice(2) });
+    for (let i = 0; i < 12 + Math.floor(Math.random() * 4); i++) {
+      const day = 1 + Math.floor(Math.random() * daysInMonth);
+      const d = new Date(monthDate.getFullYear(), monthDate.getMonth(), day);
+      if (d > now) continue;
+      const [name, base] = places.groceries[Math.floor(Math.random() * places.groceries.length)];
+      txs.push({ date: d, amount: Math.round(base * (0.6 + Math.random() * 0.9)), desc: name, id: Math.random().toString(36).slice(2) });
+    }
+    for (let i = 0; i < 7 + Math.floor(Math.random() * 4); i++) {
+      const day = 1 + Math.floor(Math.random() * daysInMonth);
+      const d = new Date(monthDate.getFullYear(), monthDate.getMonth(), day);
+      if (d > now) continue;
+      const [name, base] = places.cafe[Math.floor(Math.random() * places.cafe.length)];
+      txs.push({ date: d, amount: Math.round(base * (0.7 + Math.random() * 0.7)), desc: name, id: Math.random().toString(36).slice(2) });
+    }
+    for (let i = 0; i < 8 + Math.floor(Math.random() * 5); i++) {
+      const day = 1 + Math.floor(Math.random() * daysInMonth);
+      const d = new Date(monthDate.getFullYear(), monthDate.getMonth(), day);
+      if (d > now) continue;
+      const [name, base] = places.transport[Math.floor(Math.random() * places.transport.length)];
+      txs.push({ date: d, amount: Math.round(base * (0.5 + Math.random() * 1.0)), desc: name, id: Math.random().toString(36).slice(2) });
+    }
+    for (let i = 0; i < 3 + Math.floor(Math.random() * 3); i++) {
+      const day = 1 + Math.floor(Math.random() * daysInMonth);
+      const d = new Date(monthDate.getFullYear(), monthDate.getMonth(), day);
+      if (d > now) continue;
+      const [name, base] = places.marketplaces[Math.floor(Math.random() * places.marketplaces.length)];
+      txs.push({ date: d, amount: Math.round(base * (0.5 + Math.random() * 1.2)), desc: name, id: Math.random().toString(36).slice(2) });
+    }
+    for (let i = 0; i < 1 + Math.floor(Math.random() * 3); i++) {
+      const day = 1 + Math.floor(Math.random() * daysInMonth);
+      const d = new Date(monthDate.getFullYear(), monthDate.getMonth(), day);
+      if (d > now) continue;
+      const [name, base] = places.entertainment[Math.floor(Math.random() * places.entertainment.length)];
+      txs.push({ date: d, amount: Math.round(base * (0.8 + Math.random() * 0.4)), desc: name, id: Math.random().toString(36).slice(2) });
+    }
+    for (let i = 0; i < 1 + Math.floor(Math.random() * 2); i++) {
+      const day = 1 + Math.floor(Math.random() * daysInMonth);
+      const d = new Date(monthDate.getFullYear(), monthDate.getMonth(), day);
+      if (d > now) continue;
+      const [name, base] = places.transfers[Math.floor(Math.random() * places.transfers.length)];
+      txs.push({ date: d, amount: base, desc: name, id: Math.random().toString(36).slice(2) });
+    }
+  }
+  return txs.sort((a, b) => b.date - a.date);
+}
+
+// ============ UI ============
+const dropzone = document.getElementById('dropzone');
+const fileInput = document.getElementById('fileInput');
+
+dropzone.addEventListener('dragover', e => { e.preventDefault(); dropzone.classList.add('dragover'); });
+dropzone.addEventListener('dragleave', () => dropzone.classList.remove('dragover'));
+dropzone.addEventListener('drop', e => {
+  e.preventDefault(); dropzone.classList.remove('dragover');
+  if (e.dataTransfer.files.length) handleFile(e.dataTransfer.files[0]);
+});
+dropzone.addEventListener('click', e => { if (e.target.tagName !== 'BUTTON') fileInput.click(); });
+fileInput.addEventListener('change', e => { if (e.target.files.length) handleFile(e.target.files[0]); });
+
+async function handleFile(file) {
+  const loader = document.getElementById('loader');
+  const loaderText = document.getElementById('loaderText');
+  const parseError = document.getElementById('parseError');
+  loader.classList.add('active');
+  parseError.style.display = 'none';
+  loaderText.textContent = 'Читаем файл...';
+  try {
+    await new Promise(r => setTimeout(r, 100));
+    loaderText.textContent = 'Извлекаем текст из PDF...';
+    const result = await parseFile(file);
+    const txs = Array.isArray(result) ? result : result.transactions;
+    const rawText = Array.isArray(result) ? '' : (result.rawText || '');
+    const linesCount = Array.isArray(result) ? 0 : (result.linesCount || 0);
+
+    loaderText.textContent = 'Распределяем по категориям...';
+    await new Promise(r => setTimeout(r, 200));
+
+    if (!txs.length) {
+      showParseError('Не удалось найти операции в файле. Возможно, PDF содержит скан (картинку), а не текст. Попробуйте выгрузить выписку в формате Excel/CSV из личного кабинета банка.', rawText);
+      loader.classList.remove('active');
+      return;
+    }
+
+    // Предупреждение, если суммы подозрительно маленькие
+    const amounts = txs.map(t => Math.abs(t.amount));
+    const avgAmount = amounts.reduce((a, b) => a + b, 0) / amounts.length;
+    if (avgAmount < 10 && txs.length > 5) {
+      showWarning(`Найдено ${txs.length} операций, но средние суммы очень малы (${avgAmount.toFixed(2)}). Возможно, парсер принял MCC-коды или даты за суммы. Проверьте таблицу ниже.`);
+    }
+
+    loadData(txs);
+  } catch (err) {
+    console.error(err);
+    showParseError('Ошибка обработки: ' + err.message, '');
+  } finally {
+    loader.classList.remove('active');
+  }
+}
+
+function showParseError(msg, rawText) {
+  const el = document.getElementById('parseError');
+  el.style.display = 'block';
+  el.innerHTML = `
+    <div class="warning">⚠️ ${msg}</div>
+    ${rawText ? `
+      <div class="manual-setup">
+        <h3>🔧 Что увидел парсер (первые строки PDF):</h3>
+        <div class="debug-box">${escapeHtml(rawText)}</div>
+        <div style="margin-top:12px; color:var(--muted); font-size:13px;">
+          💡 Совет: выгрузите выписку из СберБанк Онлайн в формате Excel (CSV) — такие файлы распознаются надёжнее.
+          Путь: Приложение → История операций → ⋮ → Экспорт → Excel.
+        </div>
+      </div>
+    ` : ''}
+  `;
+}
+
+function showWarning(msg) {
+  const el = document.getElementById('parseError');
+  el.style.display = 'block';
+  el.innerHTML = `<div class="warning">⚠️ ${msg}</div>`;
+}
+
+function loadDemo() {
+  const loader = document.getElementById('loader');
+  loader.classList.add('active');
+  document.getElementById('loaderText').textContent = 'Генерируем пример на 3 месяца...';
+  setTimeout(() => { loadData(generateDemo()); loader.classList.remove('active'); }, 400);
+}
+
+function loadData(txs) {
+  allTransactions = txs.map(t => ({ ...t, category: categorize(t.desc) }));
+  const months = [...new Set(allTransactions.map(t => `${t.date.getFullYear()}-${t.date.getMonth()}`))].sort().reverse();
+  const monthSelector = document.getElementById('monthSelector');
+  monthSelector.innerHTML = '';
+  const allBtn = document.createElement('button');
+  allBtn.className = 'month-btn active';
+  allBtn.textContent = 'Всё время';
+  allBtn.onclick = () => { currentMonth = 'all'; renderAll(); };
+  monthSelector.appendChild(allBtn);
+  months.forEach(m => {
+    const [y, mo] = m.split('-').map(Number);
+    const btn = document.createElement('button');
+    btn.className = 'month-btn';
+    btn.textContent = new Date(y, mo, 1).toLocaleString('ru', { month: 'long', year: 'numeric' });
+    btn.onclick = () => { currentMonth = m; renderAll(); };
+    monthSelector.appendChild(btn);
+  });
+  document.getElementById('dashboard').classList.add('active');
+  renderAll();
+}
+
+function getFiltered() {
+  if (currentMonth === 'all') return allTransactions;
+  const [y, m] = currentMonth.split('-').map(Number);
+  return allTransactions.filter(t => t.date.getFullYear() === y && t.date.getMonth() === m);
+}
+
+function renderAll() {
+  document.querySelectorAll('.month-btn').forEach(b => b.classList.remove('active'));
+  const btns = document.querySelectorAll('.month-btn');
+  if (currentMonth === 'all') btns[0].classList.add('active');
+  else btns.forEach(b => { if (b.textContent === formatMonthKey(currentMonth)) b.classList.add('active'); });
+  renderStats(); renderPie(); renderLine(); renderTop(); renderSubscriptions(); renderCompare(); renderTable(); renderInsights();
+}
+
+function formatMonthKey(m) {
+  const [y, mo] = m.split('-').map(Number);
+  return new Date(y, mo, 1).toLocaleString('ru', { month: 'long', year: 'numeric' });
+}
+
+function fmt(n) {
+  return new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 0 }).format(Math.round(n)) + ' ₽';
+}
+
+function renderStats() {
+  const txs = getFiltered().filter(t => t.amount < 0);
+  const total = txs.reduce((s, t) => s + t.amount, 0);
+  const avg = txs.length ? total / txs.length : 0;
+  const days = new Set(txs.map(t => t.date.toDateString())).size || 1;
+  const perDay = total / days;
+  const topCat = Object.entries(
+    txs.reduce((acc, t) => { acc[t.category] = (acc[t.category] || 0) + Math.abs(t.amount); return acc; }, {})
+  ).sort((a, b) => b[1] - a[1])[0];
+
+  document.getElementById('statsGrid').innerHTML = `
+    <div class="stat-card"><div class="stat-label">Потрачено за период</div><div class="stat-value">${fmt(Math.abs(total))}</div><div class="stat-delta">${txs.length} операций</div></div>
+    <div class="stat-card"><div class="stat-label">Средний чек</div><div class="stat-value">${fmt(Math.abs(avg))}</div></div>
+    <div class="stat-card"><div class="stat-label">В среднем в день</div><div class="stat-value">${fmt(Math.abs(perDay))}</div></div>
+    <div class="stat-card"><div class="stat-label">Топ категория</div><div class="stat-value" style="font-size:20px">${topCat ? getCategoryInfo(topCat[0]).name : '—'}</div><div class="stat-delta">${topCat ? fmt(topCat[1]) : ''}</div></div>
+  `;
+}
+
+function renderPie() {
+  const txs = getFiltered().filter(t => t.amount < 0);
+  const byCategory = {};
+  txs.forEach(t => { byCategory[t.category] = (byCategory[t.category] || 0) + Math.abs(t.amount); });
+  const entries = Object.entries(byCategory).sort((a, b) => b[1] - a[1]);
+  const labels = entries.map(e => getCategoryInfo(e[0]).name);
+  const data = entries.map(e => Math.round(e[1]));
+  const colors = entries.map(e => getCategoryInfo(e[0]).color);
+  if (charts.pie) charts.pie.destroy();
+  charts.pie = new Chart(document.getElementById('pieChart'), {
+    type: 'doughnut',
+    data: { labels, datasets: [{ data, backgroundColor: colors, borderWidth: 0 }] },
+    options: {
+      responsive: true, maintainAspectRatio: false, cutout: '65%',
+      animation: { animateRotate: true, duration: 1000 },
+      plugins: {
+        legend: { position: 'right', labels: { color: '#e8eaf0', padding: 12, font: { size: 12 }, boxWidth: 12, boxHeight: 12 } },
+        tooltip: { callbacks: { label: ctx => `${ctx.label}: ${fmt(ctx.parsed)} (${Math.round(ctx.parsed / data.reduce((a,b)=>a+b,0) * 100)}%)` } }
+      }
+    }
+  });
+}
+
+function renderLine() {
+  const txs = getFiltered().filter(t => t.amount < 0);
+  const byDay = {};
+  txs.forEach(t => { const k = t.date.toISOString().slice(0, 10); byDay[k] = (byDay[k] || 0) + Math.abs(t.amount); });
+  const days = Object.keys(byDay).sort();
+  const data = days.map(d => Math.round(byDay[d]));
+  if (charts.line) charts.line.destroy();
+  const ctx = document.getElementById('lineChart').getContext('2d');
+  const grad = ctx.createLinearGradient(0, 0, 0, 300);
+  grad.addColorStop(0, 'rgba(124, 92, 255, 0.4)');
+  grad.addColorStop(1, 'rgba(124, 92, 255, 0)');
+  charts.line = new Chart(ctx, {
+    type: 'line',
+    data: {
+      labels: days.map(d => new Date(d).toLocaleDateString('ru', { day: 'numeric', month: 'short' })),
+      datasets: [{ data, borderColor: '#7c5cff', backgroundColor: grad, fill: true, tension: 0.35, borderWidth: 2, pointRadius: 0, pointHoverRadius: 5, pointBackgroundColor: '#7c5cff' }]
+    },
+    options: {
+      responsive: true, maintainAspectRatio: false, animation: { duration: 1000 },
+      plugins: { legend: { display: false }, tooltip: { callbacks: { label: ctx => fmt(ctx.parsed.y) } } },
+      scales: {
+        x: { ticks: { color: '#8b92a3', maxRotation: 0, maxTicksLimit: 8 }, grid: { display: false } },
+        y: { ticks: { color: '#8b92a3', callback: v => fmt(v) }, grid: { color: 'rgba(255,255,255,0.05)' } }
+      }
+    }
+  });
+}
+
+function renderTop() {
+  const txs = getFiltered().filter(t => t.amount < 0);
+  const byPlace = {};
+  txs.forEach(t => {
+    const name = t.desc.split(/\s{2,}/)[0].slice(0, 40);
+    if (!byPlace[name]) byPlace[name] = { total: 0, count: 0 };
+    byPlace[name].total += Math.abs(t.amount); byPlace[name].count++;
+  });
+  const top = Object.entries(byPlace).sort((a, b) => b[1].total - a[1].total).slice(0, 10);
+  const max = top[0] ? top[0][1].total : 1;
+  document.getElementById('topPlaces').innerHTML = top.map(([name, d]) => `
+    <div class="place-item">
+      <div class="place-name">${escapeHtml(name)}</div>
+      <div class="place-count">${d.count} ×</div>
+      <div class="place-amount">${fmt(d.total)}</div>
+      <div class="place-bar"><div class="place-bar-fill" style="width:${(d.total/max*100).toFixed(1)}%"></div></div>
+    </div>
+  `).join('');
+}
+
+function renderSubscriptions() {
+  const subs = allTransactions.filter(t => t.category === 'subscriptions' && t.amount < 0);
+  const byPlace = {};
+  subs.forEach(t => {
+    const name = t.desc.split(/\s{2,}/)[0].slice(0, 40);
+    if (!byPlace[name]) byPlace[name] = { total: 0, count: 0, last: null, avg: 0 };
+    byPlace[name].total += Math.abs(t.amount); byPlace[name].count++;
+    if (!byPlace[name].last || t.date > byPlace[name].last) byPlace[name].last = t.date;
+  });
+  Object.values(byPlace).forEach(v => v.avg = v.total / v.count);
+  const totalMonth = Object.values(byPlace).reduce((s, v) => s + v.avg, 0);
+  const totalYear = totalMonth * 12;
+  const list = Object.entries(byPlace).sort((a, b) => b[1].avg - a[1].avg);
+  document.getElementById('subscriptionsBlock').innerHTML = `
+    <div style="padding:12px 14px; background:linear-gradient(135deg, rgba(251,191,36,0.15), rgba(251,191,36,0.05)); border-radius:10px; margin-bottom:12px;">
+      <div style="color:var(--muted); font-size:12px;">В месяц</div>
+      <div style="font-size:22px; font-weight:700;">${fmt(totalMonth)}</div>
+      <div style="color:var(--yellow); font-size:13px; margin-top:4px;">≈ ${fmt(totalYear)} в год</div>
+    </div>
+    <div class="subscriptions-list">
+      ${list.map(([name, d]) => `
+        <div class="sub-item">
+          <div><div class="sub-name">${escapeHtml(name)}</div><div class="sub-meta">${d.count} списаний${d.last ? ' · последнее ' + d.last.toLocaleDateString('ru') : ''}</div></div>
+          <div class="sub-amount">${fmt(d.avg)}/мес</div>
+        </div>
+      `).join('')}
+    </div>
+  `;
+}
+
+function renderCompare() {
+  const months = {};
+  allTransactions.filter(t => t.amount < 0).forEach(t => {
+    const k = `${t.date.getFullYear()}-${t.date.getMonth()}`;
+    months[k] = (months[k] || 0) + Math.abs(t.amount);
+  });
+  const keys = Object.keys(months).sort();
+  const labels = keys.map(k => { const [y, m] = k.split('-').map(Number); return new Date(y, m, 1).toLocaleString('ru', { month: 'short', year: '2-digit' }); });
+  const data = keys.map(k => Math.round(months[k]));
+  if (charts.compare) charts.compare.destroy();
+  charts.compare = new Chart(document.getElementById('compareChart'), {
+    type: 'bar',
+    data: { labels, datasets: [{ data, backgroundColor: data.map((_, i) => i === data.length - 1 ? '#7c5cff' : 'rgba(124, 92, 255, 0.4)'), borderRadius: 8, borderSkipped: false }] },
+    options: {
+      responsive: true, maintainAspectRatio: false, animation: { duration: 1000 },
+      plugins: { legend: { display: false }, tooltip: { callbacks: { label: ctx => fmt(ctx.parsed.y) } } },
+      scales: {
+        x: { ticks: { color: '#8b92a3' }, grid: { display: false } },
+        y: { ticks: { color: '#8b92a3', callback: v => fmt(v) }, grid: { color: 'rgba(255,255,255,0.05)' } }
+      }
+    }
+  });
+}
+
+function renderTable() {
+  const txs = getFiltered();
+  const tbody = document.querySelector('#txTable tbody');
+  tbody.innerHTML = txs.slice(0, 500).map(t => {
+    return `
+      <tr>
+        <td>${t.date.toLocaleDateString('ru')}</td>
+        <td>${escapeHtml(t.desc)}</td>
+        <td>
+          <select data-id="${t.id}" onchange="changeCategory(this)">
+            ${CATEGORIES.concat([{id:'other',name:'Прочее',color:'#6b7280'}]).map(c =>
+              `<option value="${c.id}" ${c.id===t.category?'selected':''}>${c.name}</option>`
+            ).join('')}
+          </select>
+        </td>
+        <td class="amount ${t.amount < 0 ? 'negative' : 'positive'}" style="text-align:right">${fmt(t.amount)}</td>
+      </tr>
+    `;
+  }).join('');
+}
+
+function escapeHtml(s) {
+  return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+
+function changeCategory(sel) {
+  const id = sel.dataset.id;
+  const newCat = sel.value;
+  const tx = allTransactions.find(t => t.id === id);
+  if (!tx) return;
+  tx.category = newCat;
+  const words = tx.desc.toLowerCase().split(/[\s,]+/).filter(w => w.length > 3);
+  if (words.length) {
+    const key = words[0];
+    const defaultCat = categorizeDefault(tx.desc);
+    if (defaultCat !== newCat) {
+      customRules[key] = newCat;
+      localStorage.setItem('moneyRules', JSON.stringify(customRules));
+    }
+  }
+  renderAll();
+}
+
+function categorizeDefault(desc) {
+  const d = desc.toLowerCase();
+  for (const cat of CATEGORIES) for (const kw of cat.keywords) if (d.includes(kw)) return cat.id;
+  return 'other';
+}
+
+function renderInsights() {
+  const txs = getFiltered().filter(t => t.amount < 0);
+  const byCategory = {};
+  txs.forEach(t => { byCategory[t.category] = (byCategory[t.category] || 0) + Math.abs(t.amount); });
+  const total = txs.reduce((s, t) => s + Math.abs(t.amount), 0);
+  if (!total) {
+    document.getElementById('insights').innerHTML = '<h2>💡 Три вывода</h2><p style="color:var(--muted)">Нет данных для анализа.</p>';
+    return;
+  }
+  const cafe = byCategory.cafe || 0, sub = byCategory.subscriptions || 0;
+  const market = byCategory.marketplaces || 0, ent = byCategory.entertainment || 0;
+  const dates = txs.map(t => t.date);
+  const minDate = new Date(Math.min(...dates)), maxDate = new Date(Math.max(...dates));
+  const months = Math.max(1, (maxDate - minDate) / (1000 * 60 * 60 * 24 * 30) + 0.5);
+  const insights = [];
+
+  if (cafe > total * 0.1) {
+    const cut = cafe * 0.3;
+    insights.push({ title: 'Меньше кафе и доставки', desc: `На кафе и доставку уходит ${Math.round(cafe/total*100)}% всех трат. Если готовить дома хотя бы 3 раза в неделю вместо заказа — можно существенно сэкономить.`, saving: `Экономия: ${fmt(cut * 12 / months)} в год` });
+  }
+  if (sub > 0) {
+    const unused = sub * 0.4;
+    insights.push({ title: 'Пересмотрите подписки', desc: `Вы платите за несколько подписок. Часто 1–2 из них реально не используются. Отмена неиспользуемых — простой способ вернуть деньги.`, saving: `Потенциал: ${fmt(unused * 12 / months)} в год` });
+  }
+  if (market > total * 0.05) {
+    const cut = market * 0.25;
+    insights.push({ title: 'Осторожнее с маркетплейсами', desc: `Покупки на маркетплейсах часто бывают импульсивными. Правило «24 часа на обдумывание» перед заказом помогает избежать лишних трат.`, saving: `Экономия: ${fmt(cut * 12 / months)} в год` });
+  }
+  if (ent > total * 0.05) {
+    const cut = ent * 0.3;
+    insights.push({ title: 'Бесплатные альтернативы развлечений', desc: `Развлечения — важная часть жизни, но многие мероприятия можно заменить бесплатными: парки, выставки, домашние вечера с друзьями.`, saving: `Экономия: ${fmt(cut * 12 / months)} в год` });
+  }
+  if (insights.length < 3) {
+    const topCat = Object.entries(byCategory).sort((a, b) => b[1] - a[1])[0];
+    if (topCat && insights.length < 3) {
+      const info = getCategoryInfo(topCat[0]);
+      insights.push({ title: `Главная статья — ${info.name.toLowerCase()}`, desc: `На категорию «${info.name}» уходит больше всего: ${Math.round(topCat[1]/total*100)}% всех трат. Обратите внимание, можно ли оптимизировать расходы здесь.`, saving: `Фокус на ${fmt(topCat[1] * 0.15 * 12 / months)} в год` });
+    }
+  }
+  if (insights.length < 3) {
+    insights.push({ title: 'Следите за мелкими тратами', desc: `Кофе с собой, снеки, подписки — по отдельности незаметны, но в сумме составляют значительную часть бюджета.`, saving: `Экономия: ${fmt(total * 0.05 * 12 / months)} в год` });
+  }
+
+  document.getElementById('insights').innerHTML = `
+    <h2>💡 Три вывода</h2>
+    ${insights.slice(0, 3).map((ins, i) => `
+      <div class="insight-item">
+        <div class="insight-num">${i + 1}</div>
+        <div class="insight-text">
+          <div class="insight-title">${ins.title}</div>
+          <div class="insight-desc">${ins.desc}</div>
+          <div class="insight-saving">💰 ${ins.saving}</div>
+        </div>
+      </div>
+    `).join('')}
+  `;
+}
+</script>
+</body>
+</html>
